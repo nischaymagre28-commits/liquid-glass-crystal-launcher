@@ -1,14 +1,14 @@
 package com.liquidglass.launcher.engine;
 
 /**
- * Pure Java 3D optical liquid-glass pixel shader kernel (v2.0).
+ * Pure Java 3D optical liquid-glass pixel shader kernel (v3.0).
  *
- * Upgraded to match close-up molten crystal sculptures:
- *  - Larger, chunkier transparent wavy crystal outer layer (user-scalable via bezelScale)
- *  - App-color-matched vivid border line along outer glass edge & internal fold creases
- *  - Richer 3D glossy convex inner dome with crisp specular crescent & glowing inner collar
- *  - High-contrast blown-glass refractive arcs + chromatic dispersion rainbow fire
- *  - Warm/colored floor caustic reflection pool beneath the crystal base
+ * Combines:
+ *  - Wide transparent molten wavy crystal outer layer with app-color-matched jewel border line (v2.0!)
+ *  - Plump 3D inflated glossy squircle (superellipse pillow) inner icon matching close-up ceramic/acrylic style!
+ *  - Wet-lacquer specular curved shoulder ribbons + colored subsurface bounce glow
+ *  - 3D embossed glossy logo relief helper (for foreground glyphs on AdaptiveIcons & transparent logos!)
+ *  - Focused colored caustic light reflection pool beneath the crystal base
  */
 public final class LiquidGlassKernel {
     public static final int BEVEL_WAVY_MOLTEN = 0;
@@ -20,6 +20,8 @@ public final class LiquidGlassKernel {
     private static final int RING_SAMPLES = 360;
     private static final float TWO_PI = (float) (Math.PI * 2.0);
     private static final float PI = (float) Math.PI;
+    // Superellipse exponent for plump glossy 3D squircle pillow inside crystal ring
+    private static final float SQUIRCLE_EXP = 3.5f;
 
     private LiquidGlassKernel() {}
 
@@ -27,8 +29,8 @@ public final class LiquidGlassKernel {
         public int bevelStyle = BEVEL_WAVY_MOLTEN;
         public float rimIntensity = 0.92f;     // 0..1
         public float causticStrength = 0.92f;  // 0..1
-        public float domeGloss = 0.90f;        // 0..1
-        public float bezelSize = 0.72f;        // 0..1 controls transparent outer layer width (default large!)
+        public float domeGloss = 0.92f;        // 0..1
+        public float bezelSize = 0.74f;        // 0..1 controls transparent outer layer width
         public float borderColorMatch = 0.92f; // 0..1 how strongly outer rim border matches app color
         public int tintColor = 0xFFFFFFFF;     // ARGB glass tint
         public float tintAmount = 0.0f;        // 0..0.35
@@ -47,27 +49,125 @@ public final class LiquidGlassKernel {
         }
     }
 
+    /**
+     * Inflates a foreground logo bitmap (ARGB with transparent background) into a
+     * plump 3D glossy porcelain/acrylic relief sculpture with cast drop shadow,
+     * upper-right/top-left wet specular highlight, and colored ambient bounce light!
+     */
+    public static void embossForeground3D(int[] fgPx, int size, int bgBounceColor) {
+        float[] alpha = new float[size * size];
+        for (int i = 0; i < alpha.length; i++) {
+            alpha[i] = ((fgPx[i] >>> 24) & 0xFF) / 255f;
+        }
+
+        // Compute smooth 3-pass height field (inflated rounded ceramic logo profile!)
+        float[] h = new float[size * size];
+        float[] tmp = new float[size * size];
+        System.arraycopy(alpha, 0, h, 0, h.length);
+        int rad = Math.max(2, size / 44);
+        for (int pass = 0; pass < 3; pass++) {
+            // Horizontal box blur
+            for (int y = 0; y < size; y++) {
+                int off = y * size;
+                for (int x = 0; x < size; x++) {
+                    float sum = 0f; int cnt = 0;
+                    int x0 = Math.max(0, x - rad), x1 = Math.min(size - 1, x + rad);
+                    for (int xx = x0; xx <= x1; xx++) { sum += h[off + xx]; cnt++; }
+                    tmp[off + x] = sum / cnt;
+                }
+            }
+            // Vertical box blur
+            for (int y = 0; y < size; y++) {
+                int y0 = Math.max(0, y - rad), y1 = Math.min(size - 1, y + rad);
+                for (int x = 0; x < size; x++) {
+                    float sum = 0f; int cnt = 0;
+                    for (int yy = y0; yy <= y1; yy++) { sum += tmp[yy * size + x]; cnt++; }
+                    h[y * size + x] = (sum / cnt) * alpha[y * size + x];
+                }
+            }
+        }
+
+        float bR = ((bgBounceColor >> 16) & 0xFF) / 255f;
+        float bG = ((bgBounceColor >> 8) & 0xFF) / 255f;
+        float bB = (bgBounceColor & 0xFF) / 255f;
+
+        // Lighting for 3D glossy toy/ceramic glyph
+        float lx1 = -0.52f, ly1 = -0.68f, lz1 = 0.517f;
+        float h1x = lx1, h1y = ly1, h1z = lz1 + 1f;
+        float h1l = (float) Math.sqrt(h1x * h1x + h1y * h1y + h1z * h1z);
+        h1x /= h1l; h1y /= h1l; h1z /= h1l;
+
+        float lx2 = 0.58f, ly2 = -0.55f, lz2 = 0.60f;
+        float h2x = lx2, h2y = ly2, h2z = lz2 + 1f;
+        float h2l = (float) Math.sqrt(h2x * h2x + h2y * h2y + h2z * h2z);
+        h2x /= h2l; h2y /= h2l; h2z /= h2l;
+
+        float bumpScale = size * 0.14f;
+        for (int y = 1; y < size - 1; y++) {
+            int off = y * size;
+            for (int x = 1; x < size - 1; x++) {
+                int idx = off + x;
+                float a = alpha[idx];
+                if (a < 0.04f) continue;
+
+                float gx = (h[idx + 1] - h[idx - 1]) * bumpScale;
+                float gy = (h[idx + size] - h[idx - size]) * bumpScale;
+                float nx = -gx, ny = -gy, nz = 1.0f;
+                float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                nx /= len; ny /= len; nz /= len;
+
+                int c = fgPx[idx];
+                float r = ((c >> 16) & 0xFF) / 255f;
+                float g = ((c >> 8) & 0xFF) / 255f;
+                float b = (c & 0xFF) / 255f;
+
+                float ndl = Math.max(0f, nx * lx1 + ny * ly1 + nz * lz1);
+                float shade = 0.80f + 0.28f * ndl - 0.12f * (1f - h[idx]);
+
+                // Crisp glossy ceramic specular highlights
+                float hd1 = Math.max(0f, nx * h1x + ny * h1y + nz * h1z);
+                float hd2 = Math.max(0f, nx * h2x + ny * h2y + nz * h2z);
+                float spec = (hd1 > 0.55f ? (float) Math.pow(hd1, 28f) * 0.55f : 0f)
+                        + (hd2 > 0.58f ? (float) Math.pow(hd2, 36f) * 0.38f : 0f);
+
+                // Colored ambient bounce glow wrapping around lower-left / edges of white 3D glyph!
+                // (Matches the yellow bounce reflection seen on the left curve of the Snapchat ghost photo!)
+                float edgeFactor = clampf((1f - nz) * 1.45f, 0f, 1f);
+                float sideBias = clampf((-nx * 0.55f + ny * 0.65f + 0.25f), 0f, 1f);
+                float bounce = edgeFactor * sideBias * 0.42f * (0.35f + 0.65f * ((r + g + b) / 3f));
+
+                r = clampf(r * shade + spec + bR * bounce, 0f, 1f);
+                g = clampf(g * shade + spec + bG * bounce, 0f, 1f);
+                b = clampf(b * shade + spec + bB * bounce, 0f, 1f);
+
+                // Subtle rim darkening at extreme outer edge for tactile 3D ceramic lip
+                float lip = smoothstep(0.05f, 0.26f, h[idx]);
+                float edgeDark = 0.86f + 0.14f * lip;
+                fgPx[idx] = packARGB(a, r * edgeDark, g * edgeDark, b * edgeDark);
+            }
+        }
+    }
+
     public static Output render(int[] srcPixels, int size, Params p) {
         int[] dst = new int[size * size];
 
         final float cx = size * 0.50f;
-        final float cy = size * 0.472f;
+        final float cy = size * 0.474f;
 
-        // Larger, chunkier transparent wavy glass outer ring around a crisp 3D glossy dome!
+        // Wide molten wavy transparent crystal outer layer around plump 3D squircle pillow!
         final float bSize = clampf(p.bezelSize, 0f, 1f);
-        final float domeR = size * (0.312f - bSize * 0.056f);        // ~0.272 at default 0.72
-        final float baseOuterR = size * (0.408f + bSize * 0.032f);   // ~0.431 at default 0.72 -> wide 0.159 bezel!
-        final float srcDomeR = size * 0.304f;                        // source icon is drawn at consistent dome size
+        final float sqHalf = size * (0.296f - bSize * 0.044f);       // ~0.263 at default 0.74 (squircle half-width!)
+        final float baseOuterR = size * (0.410f + bSize * 0.030f);   // ~0.432 -> generous transparent outer ring!
+        final float srcRefR = size * 0.304f;
 
         final float[] outerLUT = new float[LUT_SIZE];
-        final float[] lobeHeightLUT = new float[LUT_SIZE];
-        buildContourLUT(outerLUT, lobeHeightLUT, baseOuterR, size, p.seed, p.bevelStyle, bSize);
+        buildContourLUT(outerLUT, baseOuterR, size, p.seed, p.bevelStyle, bSize);
 
-        // Extract per-angle icon edge color ring (so Instagram has magenta/pink top & coral/orange bottom-left!)
+        // Extract per-angle icon edge color ring (so Instagram has magenta/pink top & coral bottom, Google has 4 colors!)
         final float[] ringR = new float[RING_SAMPLES];
         final float[] ringG = new float[RING_SAMPLES];
         final float[] ringB = new float[RING_SAMPLES];
-        int[] domOut = extractColorProfile(srcPixels, size, cx, cy, srcDomeR, ringR, ringG, ringB);
+        int[] domOut = extractColorProfile(srcPixels, size, cx, cy, srcRefR, ringR, ringG, ringB);
         int domColor = domOut[0];
         int accentColor = domOut[1];
 
@@ -81,10 +181,10 @@ public final class LiquidGlassKernel {
         final float tintAmt = clampf(p.tintAmount, 0f, 0.38f);
         final float matchAmt = clampf(p.borderColorMatch, 0f, 1f);
 
-        // Studio lighting vectors matching close-up Instagram/Pinterest glass photography
-        final float lx1 = -0.48f, ly1 = -0.72f, lz1 = 0.50f;  // Primary top-left key
-        final float lx2 = 0.66f, ly2 = 0.56f, lz2 = 0.50f;    // Warm/cool right-lower studio bounce
-        final float lx3 = 0.52f, ly3 = -0.74f, lz3 = 0.42f;   // Crisp top-right rim light (like IG close-up!)
+        // Studio lighting tuned for ultra-glossy inflated 3D squircle + molten crystal ring!
+        final float lx1 = -0.48f, ly1 = -0.72f, lz1 = 0.50f;
+        final float lx2 = 0.66f, ly2 = 0.56f, lz2 = 0.50f;
+        final float lx3 = 0.52f, ly3 = -0.74f, lz3 = 0.42f;
 
         float h1x = lx1, h1y = ly1, h1z = lz1 + 1f;
         float h1l = (float) Math.sqrt(h1x * h1x + h1y * h1y + h1z * h1z);
@@ -101,8 +201,7 @@ public final class LiquidGlassKernel {
         final float rimBoost = 0.48f + 0.72f * clampf(p.rimIntensity, 0f, 1f);
         final float causticAmt = clampf(p.causticStrength, 0f, 1f);
         final float glossAmt = clampf(p.domeGloss, 0f, 1f);
-        final float invDomeR = 1f / domeR;
-        final float domeToSrc = srcDomeR / domeR;
+        final float srcScale = srcRefR / sqHalf;
         final float aaWidth = Math.max(1.0f, size * 0.0085f);
         final float shadowShiftY = size * 0.048f;
         final float causticShiftY = size * 0.062f;
@@ -124,9 +223,18 @@ public final class LiquidGlassKernel {
                 float normAngle = angle / TWO_PI;
                 float outerR = sampleLUT(outerLUT, normAngle);
                 float outerSlope = sampleLUTSlope(outerLUT, normAngle, size);
-                float shellWidth = Math.max(1f, outerR - domeR);
 
-                // Soft dark contact shadow + vivid glowing colored caustic floor pool underneath
+                // Compute squircle superellipse normalized radius uSq (0 = center, 1 = squircle edge)
+                float ax = Math.abs(dx) / sqHalf;
+                float ay = Math.abs(dy) / sqHalf;
+                float uSq = (float) Math.pow(
+                        Math.pow(ax, SQUIRCLE_EXP) + Math.pow(ay, SQUIRCLE_EXP),
+                        1.0 / SQUIRCLE_EXP);
+                // Distance in pixels along the ray to the squircle boundary
+                float sqR = uSq > 0.0001f ? r / uSq : sqHalf;
+                float shellWidth = Math.max(2f, outerR - sqR);
+
+                // Contact shadow + vivid colored caustic light floor pool underneath
                 float sDist = (float) Math.sqrt(dx * dx + dyShadow * dyShadow * 1.25f);
                 float contactShadow = 0f;
                 if (sDist < shadowRadius * 1.12f) {
@@ -186,13 +294,17 @@ public final class LiquidGlassKernel {
 
                 float fR, fG, fB, fA;
 
-                if (r < domeR - aaWidth) {
-                    // ======== INNER ULTRA-3D GLOSSY CONVEX DOME ========
-                    float u = r * invDomeR; // 0..1
-                    // Smooth spherical magnifying glass curvature
-                    float lensU = u * (1f - 0.075f * u * u);
-                    float sx = cx + rx * lensU * domeR * domeToSrc;
-                    float sy = cy + ry * lensU * domeR * domeToSrc;
+                // Pixel distance inside/outside the glossy 3D squircle pillow
+                float sqDistPx = sqR - r;
+
+                if (sqDistPx > 0f) {
+                    // ======== INNER 3D PUFFY GLOSSY SQUIRCLE PILLOW (Matches Snapchat ceramic ref!) ========
+                    float u = clampf(uSq, 0f, 1f);
+
+                    // Subtle convex pillow lens sampling (keeps center crisp, curves edges like thick resin!)
+                    float lensFactor = 1f - 0.055f * (u * u * u);
+                    float sx = cx + dx * lensFactor * srcScale * 0.96f;
+                    float sy = cy + dy * lensFactor * srcScale * 0.96f;
                     int iconCol = sampleBilinear(srcPixels, size, sx, sy);
 
                     float iA = ((iconCol >>> 24) & 0xFF) / 255f;
@@ -201,61 +313,79 @@ public final class LiquidGlassKernel {
                     float iB = (iconCol & 0xFF) / 255f;
 
                     if (iA < 0.99f) {
-                        float fillShade = 0.86f + 0.28f * (1f - u);
+                        float fillShade = 0.88f + 0.24f * (1f - u);
                         iR = lerp(domRf * fillShade, iR, iA);
                         iG = lerp(domGf * fillShade, iG, iA);
                         iB = lerp(domBf * fillShade, iB, iA);
                     }
 
-                    // 3D sphere shading (richer convex button volume like Instagram close-up!)
-                    float nz = (float) Math.sqrt(Math.max(0.06f, 1f - 0.78f * u * u));
-                    float nx = rx * u * 0.90f;
-                    float ny = ry * u * 0.90f;
+                    // Superellipse analytic gradient normal (gives true plump SQUIRCLE pillow bevel!)
+                    float dux = Math.signum(dx) * (float) Math.pow(Math.max(0f, ax), SQUIRCLE_EXP - 1f);
+                    float duy = Math.signum(dy) * (float) Math.pow(Math.max(0f, ay), SQUIRCLE_EXP - 1f);
+                    float gradLen = (float) Math.sqrt(dux * dux + duy * duy) + 0.0001f;
+                    float snx = dux / gradLen;
+                    float sny = duy / gradLen;
 
+                    // Flat plush center -> steep glossy curved shoulder along outer 34% of squircle!
+                    float bevelCurve = smoothstep(0.56f, 1.0f, u);
+                    float slope = bevelCurve * bevelCurve * 1.48f + u * 0.16f;
+                    float nx = snx * slope;
+                    float ny = sny * slope;
+                    float nz = 1.0f;
+                    float nLen = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                    nx /= nLen; ny /= nLen; nz /= nLen;
+
+                    // Warm rich 3D pillow shading (luminous upper shoulder, rich deep bottom lip!)
                     float ndl1 = Math.max(0f, nx * lx1 + ny * ly1 + nz * lz1);
                     float ndl3 = Math.max(0f, nx * lx3 + ny * ly3 + nz * lz3);
-                    float shade = 0.92f + 0.16f * ndl1 + 0.08f * ndl3 - 0.22f * (u * u * u);
+                    float shade = 0.94f + 0.14f * ndl1 + 0.06f * ndl3 - 0.19f * bevelCurve * (0.45f + 0.55f * Math.max(0f, sny));
 
-                    // Crisp 3D glossy studio reflection arcs along dome shoulder (just like IG/Pinterest close-ups!)
-                    float dShoulderTop = (u - 0.83f) / 0.085f;
-                    float shoulderArcTR = (float) Math.exp(-dShoulderTop * dShoulderTop)
-                            * clampf((rx * 0.62f - ry * 0.78f) * 1.45f - 0.25f, 0f, 1f);
-                    float shoulderArcTL = (float) Math.exp(-dShoulderTop * dShoulderTop)
-                            * clampf((-rx * 0.55f - ry * 0.84f) * 1.25f - 0.20f, 0f, 1f);
+                    // Signature WET LACQUER specular ribbons hugging the squircle's curved corners!
+                    // (Just like the crisp white glossy arcs along the top-right & left curves of the Snapchat photo!)
+                    float dBand = (u - 0.855f) / 0.062f;
+                    float shoulderRibbon = (float) Math.exp(-dBand * dBand);
+                    float trHighlight = shoulderRibbon * clampf((snx * 0.68f - sny * 0.72f) * 1.75f - 0.22f, 0f, 1f);
+                    float tlHighlight = shoulderRibbon * clampf((-snx * 0.74f - sny * 0.68f) * 1.65f - 0.20f, 0f, 1f);
 
-                    float glossyWash = smoothstep(0.10f, 0.92f, -ny) * smoothstep(0.08f, 0.85f, u) * 0.14f;
-                    float botBounce = (u * u * u * u) * Math.max(0f, ry * 0.90f + 0.10f) * 0.34f * causticAmt;
+                    float hd1 = Math.max(0f, nx * h1x + ny * h1y + nz * h1z);
+                    float hd3 = Math.max(0f, nx * h3x + ny * h3y + nz * h3z);
+                    float sharpSpec = (hd1 > 0.64f ? (float) Math.pow(hd1, 48f) * 0.72f : 0f)
+                            + (hd3 > 0.64f ? (float) Math.pow(hd3, 52f) * 0.88f : 0f);
 
-                    // Crisp glowing inner collar separating the 3D dome from the thick clear crystal ring!
-                    float dCollar = (u - 0.93f) / 0.052f;
-                    float collarGlow = (float) Math.exp(-dCollar * dCollar) * 0.42f * glossAmt;
-                    float crease = smoothstep(0.90f, 1.0f, u) * 0.26f * rimBoost;
+                    // Soft satin bottom-right reflected light lifting the bottom curved edge of the ceramic square
+                    float dBotEdge = (u - 0.87f) / 0.075f;
+                    float botBounce = (float) Math.exp(-dBotEdge * dBotEdge) * Math.max(0f, sny * 0.85f + snx * 0.15f) * 0.28f;
 
-                    float totalGloss = (shoulderArcTR * 0.58f + shoulderArcTL * 0.38f + glossyWash + collarGlow) * glossAmt;
-                    fR = iR * shade + totalGloss + botBounce * (0.45f + 0.55f * domRf);
-                    fG = iG * shade + totalGloss + botBounce * (0.45f + 0.55f * domGf);
-                    fB = iB * shade + totalGloss * 1.04f + botBounce * (0.45f + 0.55f * domBf);
+                    // Crisp dark-tinted recessed bevel shadow right outside u=0.95 (lifts pillow inside crystal shell!)
+                    float lipShade = smoothstep(0.92f, 1.0f, u) * 0.28f * rimBoost;
 
-                    fR *= (1f - crease);
-                    fG *= (1f - crease);
-                    fB *= (1f - crease);
+                    float whiteGloss = (trHighlight * 0.82f + tlHighlight * 0.56f + sharpSpec) * glossAmt;
+                    fR = iR * shade + whiteGloss + botBounce * (0.55f + 0.45f * domRf);
+                    fG = iG * shade + whiteGloss + botBounce * (0.55f + 0.45f * domGf);
+                    fB = iB * shade + whiteGloss * 1.02f + botBounce * (0.55f + 0.45f * domBf);
+
+                    fR *= (1f - lipShade);
+                    fG *= (1f - lipShade);
+                    fB *= (1f - lipShade);
 
                     if (tintAmt > 0.01f) {
-                        fR = lerp(fR, tintRf, tintAmt * 0.18f);
-                        fG = lerp(fG, tintGf, tintAmt * 0.18f);
-                        fB = lerp(fB, tintBf, tintAmt * 0.18f);
+                        fR = lerp(fR, tintRf, tintAmt * 0.16f);
+                        fG = lerp(fG, tintGf, tintAmt * 0.16f);
+                        fB = lerp(fB, tintBf, tintAmt * 0.16f);
                     }
                     fA = 1.0f;
 
                 } else {
-                    // ======== LARGE TRANSPARENT WAVY CRYSTAL LAYER WITH APP-COLOR BORDER LINE ========
-                    float t = clampf((r - domeR) / shellWidth, 0f, 1f); // 0=inner dome, 1=outer border lip
+                    // ======== LARGE TRANSPARENT WAVY CRYSTAL RING WITH APP-COLOR JEWEL BORDER ========
+                    float t = clampf((r - sqR) / shellWidth, 0f, 1f); // 0=squircle edge, 1=outer border lip
 
-                    // Sculptural thick blown-glass profile (two lush curved ridges like IG/Pinterest close-ups!)
+                    // Drop shadow cast by the plump 3D squircle pillow onto the surrounding transparent glass!
+                    float sqCastShadow = (float) Math.exp(-Math.pow(t / 0.18f, 2)) * 0.34f * (0.6f + 0.4f * Math.max(0f, ry));
+
                     float arch = (float) Math.cos(t * PI);
                     float doubleRidge = (float) Math.sin(t * PI * 3.15f) * 0.62f;
                     float outerLipSteep = (t > 0.72f) ? -((t - 0.72f) / 0.28f) * 1.50f : 0f;
-                    float innerLipSteep = (t < 0.15f) ? ((0.15f - t) / 0.15f) * 1.15f : 0f;
+                    float innerLipSteep = (t < 0.15f) ? ((0.15f - t) / 0.15f) * 1.10f : 0f;
 
                     float radialSlope = -(arch * 1.28f + doubleRidge + outerLipSteep + innerLipSteep);
                     float innerSmooth = smoothstep(0.0f, 0.24f, t);
@@ -271,7 +401,6 @@ public final class LiquidGlassKernel {
                     float oneMinusNz = 1f - Math.max(0f, nz);
                     float fresnel = 0.08f + 0.92f * oneMinusNz * oneMinusNz * oneMinusNz;
 
-                    // Snell RGB chromatic refraction sampling app's angular color ring!
                     float refractShift = 0.052f * nx + 0.018f * (float) Math.sin(angle * 6f + seedPhase);
                     float dispSpread = 0.028f * (0.35f + 0.95f * t) * rimBoost;
 
@@ -279,7 +408,6 @@ public final class LiquidGlassKernel {
                     float refG = sampleRing(ringG, normAngle + refractShift);
                     float refB = sampleRing(ringB, normAngle + refractShift + dispSpread);
 
-                    // Vivid vibrant color saturation for refracted app-color glass edges & border line!
                     float rMx = Math.max(refR, Math.max(refG, refB));
                     float rMn = Math.min(refR, Math.min(refG, refB));
                     float borderR = refR, borderG = refG, borderB = refB;
@@ -288,7 +416,6 @@ public final class LiquidGlassKernel {
                         borderR = clampf(rMid + (refR - rMid) * 1.62f, 0f, 1f);
                         borderG = clampf(rMid + (refG - rMid) * 1.62f, 0f, 1f);
                         borderB = clampf(rMid + (refB - rMid) * 1.62f, 0f, 1f);
-                        // Brighten slightly so colored glass border pops dramatically on dark AND light walls!
                         float bMax = Math.max(borderR, Math.max(borderG, borderB));
                         if (bMax > 0.05f && bMax < 0.90f) {
                             float lift = Math.min(1.42f, 0.92f / bMax);
@@ -297,17 +424,13 @@ public final class LiquidGlassKernel {
                             borderB = clampf(borderB * lift, 0f, 1f);
                         }
                     } else {
-                        // Near-monochrome app (e.g. X/black/white) -> crisp luminous ice-silver tinted border
                         borderR = lerp(domRf, 0.82f, 0.55f);
                         borderG = lerp(domGf, 0.88f, 0.55f);
                         borderB = lerp(domBf, 0.98f, 0.55f);
                     }
 
-                    // Keep mid-shell wide & transparently crystal-clear!
                     float dInnerHalo = (t - 0.12f) / 0.16f;
                     float innerHalo = (float) Math.exp(-dInnerHalo * dInnerHalo);
-                    float dOuterBorder = (t - 0.91f) / 0.075f;
-                    float outerBorderLine = (float) Math.exp(-dOuterBorder * dOuterBorder); // crisp app-colored outer stroke!
                     float dSubBorder = (t - 0.78f) / 0.068f;
                     float subBorderArc = (float) Math.exp(-dSubBorder * dSubBorder);
 
@@ -318,22 +441,18 @@ public final class LiquidGlassKernel {
                         glassBaseB = lerp(glassBaseB, tintBf, tintAmt * 0.65f);
                     }
 
-                    float bodyColorMix = clampf((0.12f + 0.62f * innerHalo + 0.58f * subBorderArc)
+                    float bodyColorMix = clampf((0.12f + 0.60f * innerHalo + 0.58f * subBorderArc)
                             * (0.45f + 0.55f * causticAmt), 0f, 0.95f);
-                    fR = lerp(glassBaseR, borderR, bodyColorMix * 0.78f);
-                    fG = lerp(glassBaseG, borderG, bodyColorMix * 0.78f);
-                    fB = lerp(glassBaseB, borderB, bodyColorMix * 0.78f);
+                    fR = lerp(glassBaseR, borderR, bodyColorMix * 0.76f);
+                    fG = lerp(glassBaseG, borderG, bodyColorMix * 0.76f);
+                    fB = lerp(glassBaseB, borderB, bodyColorMix * 0.76f);
 
-                    // Sculptural dark refractive internal crystal folds (rich deep app-color tinted, NOT gray!)
-                    float dInRing = (t - 0.042f) / 0.045f;
-                    float darkInnerRing = (float) Math.exp(-dInRing * dInRing) * 0.58f;
-                    float dMidFold = (t - 0.50f) / 0.062f;
+                    float dMidFold = (t - 0.52f) / 0.062f;
                     float darkMidFold = (float) Math.exp(-dMidFold * dMidFold)
-                            * (0.50f + 0.28f * Math.max(0f, (float) Math.cos(angle * 8f + seedPhase)));
-                    float darkFold2 = (float) Math.exp(-Math.pow((t - 0.67f) / 0.045f, 2))
-                            * (0.34f + 0.24f * Math.max(0f, (float) Math.sin(angle * 9f + seedPhase)));
-                    float darkEdgeDepth = smoothstep(0.84f, 0.99f, t) * 0.36f * (1f - matchAmt * 0.45f);
-                    float darkAbsorb = clampf((darkInnerRing + darkMidFold + darkFold2 + darkEdgeDepth) * rimBoost * 0.85f, 0f, 0.86f);
+                            * (0.48f + 0.26f * Math.max(0f, (float) Math.cos(angle * 8f + seedPhase)));
+                    float darkFold2 = (float) Math.exp(-Math.pow((t - 0.68f) / 0.045f, 2))
+                            * (0.34f + 0.22f * Math.max(0f, (float) Math.sin(angle * 9f + seedPhase)));
+                    float darkAbsorb = clampf((sqCastShadow + darkMidFold + darkFold2) * rimBoost * 0.85f, 0f, 0.86f);
 
                     float deepR = borderR * 0.24f + 0.01f;
                     float deepG = borderG * 0.24f + 0.015f;
@@ -342,29 +461,26 @@ public final class LiquidGlassKernel {
                     fG = lerp(fG, deepG, darkAbsorb);
                     fB = lerp(fB, deepB, darkAbsorb);
 
-                    // ===== DEDICATED APP-COLOR-MATCHED JEWEL CRYSTAL BORDER LINE! =====
-                    // Sleek, hyper-glossy colored crystal rim matching each app's exact colors (not flat neon!)
+                    // Sleek app-color-matched jewel crystal border line!
                     float dThinBorder = (t - 0.935f) / 0.048f;
                     float thinOuterLine = (float) Math.exp(-dThinBorder * dThinBorder);
                     float dInnerRimGlow = (t - 0.82f) / 0.085f;
                     float innerColorEdge = (float) Math.exp(-dInnerRimGlow * dInnerRimGlow) * 0.65f;
                     float borderStrength = Math.max(thinOuterLine, innerColorEdge * 0.72f);
                     float crispBorderMix = clampf(borderStrength * matchAmt * rimBoost * 0.92f, 0f, 0.92f);
-
-                    // Jewel-glass shade: richer deep hue at the very lip, luminous crystal glow just inside!
                     float edgeShade = 0.68f + 0.38f * (1f - smoothstep(0.90f, 1.0f, t));
                     fR = lerp(fR, clampf(borderR * edgeShade, 0f, 1f), crispBorderMix);
                     fG = lerp(fG, clampf(borderG * edgeShade, 0f, 1f), crispBorderMix);
                     fB = lerp(fB, clampf(borderB * edgeShade, 0f, 1f), crispBorderMix);
 
-                    // Subtle prism edge sparkle on high-slope ripples
+                    // Subtle prism edge sparkle
                     float slopeEnergy = clampf(Math.abs(outerSlope) * 1.6f + subBorderArc * 0.45f, 0f, 1f);
                     float prism = slopeEnergy * fresnel * 0.30f * causticAmt;
                     fR += prism * (0.55f + 0.45f * (float) Math.sin(angle * 5f + seedPhase));
                     fG += prism * (0.55f + 0.45f * (float) Math.sin(angle * 5f + seedPhase + 2.1f));
                     fB += prism * (0.55f + 0.45f * (float) Math.sin(angle * 5f + seedPhase + 4.2f));
 
-                    // Razor-sharp studio glass specular ribbons riding ON TOP of the colored border!
+                    // Studio specular ribbons riding on the wavy crystal rim!
                     float hd1 = Math.max(0f, nx * h1x + ny * h1y + nz * h1z);
                     float hd2 = Math.max(0f, nx * h2x + ny * h2y + nz * h2z);
                     float hd3 = Math.max(0f, nx * h3x + ny * h3y + nz * h3z);
@@ -391,22 +507,20 @@ public final class LiquidGlassKernel {
                     fG += specTotal * 1.01f;
                     fB += specTotal * 1.03f;
 
-                    // Crystal transparency: wide crystal-clear interior + jewel colored rim + gleaming highlights!
                     float bodyAlpha = 0.12f
-                            + 0.26f * innerHalo
+                            + 0.24f * innerHalo
                             + 0.50f * darkAbsorb
                             + 0.72f * crispBorderMix
                             + 0.28f * fresnel
                             + 0.64f * Math.min(1f, specTotal);
                     fA = clampf(bodyAlpha * (0.74f + 0.28f * rimBoost), 0.12f, 0.99f);
 
-                    // Seamless anti-aliased inner dome crease (zero pixel stippling!)
-                    if (r < domeR + aaWidth) {
-                        float blend = smoothstep(domeR - aaWidth, domeR + aaWidth, r);
-                        float lensEdge = 1f - 0.075f;
-                        int iconCol = sampleBilinear(srcPixels, size,
-                                cx + rx * lensEdge * domeR * domeToSrc,
-                                cy + ry * lensEdge * domeR * domeToSrc);
+                    // Razor-smooth anti-aliased seam where puffy squircle meets outer glass ring
+                    if (-sqDistPx < aaWidth) {
+                        float blend = smoothstep(0f, aaWidth, -sqDistPx);
+                        float sx = cx + dx * 0.945f * srcScale * 0.96f;
+                        float sy = cy + dy * 0.945f * srcScale * 0.96f;
+                        int iconCol = sampleBilinear(srcPixels, size, sx, sy);
                         float iR = ((iconCol >> 16) & 0xFF) / 255f * 0.76f;
                         float iG = ((iconCol >> 8) & 0xFF) / 255f * 0.76f;
                         float iB = (iconCol & 0xFF) / 255f * 0.76f;
@@ -434,7 +548,7 @@ public final class LiquidGlassKernel {
         return new Output(dst, domColor, accentColor);
     }
 
-    private static void buildContourLUT(float[] outerLUT, float[] heightLUT, float baseR, int size,
+    private static void buildContourLUT(float[] outerLUT, float baseR, int size,
                                         int seed, int bevelStyle, float bezelSize) {
         int s = seed;
         float p1 = nextPhase(s); s = nextSeed(s);
@@ -447,7 +561,7 @@ public final class LiquidGlassKernel {
         int k3 = 13 + (Math.abs(s) % 4);
 
         float ampScale = 0.85f + bezelSize * 0.35f;
-        float maxAllowed = size * 0.476f;
+        float maxAllowed = size * 0.478f;
 
         for (int i = 0; i < LUT_SIZE; i++) {
             float th = (i / (float) LUT_SIZE) * TWO_PI;
@@ -469,7 +583,6 @@ public final class LiquidGlassKernel {
                     break;
                 case BEVEL_WAVY_MOLTEN:
                 default:
-                    // Rich sculptural molten ripple matching Instagram & Pinterest close-ups!
                     delta = size * (0.021f * (float) Math.sin(k1 * th + p1)
                             + 0.013f * (float) Math.cos(k2 * th + p2)
                             + 0.007f * (float) Math.sin(k3 * th + p3)
@@ -478,9 +591,8 @@ public final class LiquidGlassKernel {
             }
             float rr = baseR + delta;
             if (rr > maxAllowed) rr = maxAllowed;
-            if (rr < size * 0.365f) rr = size * 0.365f;
+            if (rr < size * 0.370f) rr = size * 0.370f;
             outerLUT[i] = rr;
-            heightLUT[i] = delta;
         }
 
         float[] tmp = new float[LUT_SIZE];
@@ -541,7 +653,6 @@ public final class LiquidGlassKernel {
                 float mx = Math.max(r, Math.max(g, b));
                 float mn = Math.min(r, Math.min(g, b));
                 float sat = mx > 0.04f ? (mx - mn) / mx : 0f;
-                // Prefer outer ring samples, plus strongly catch vivid interior colors on white/dark icons!
                 float edgeBias = k >= 3 ? 1.55f : 0.65f;
                 float w = (a / 255f) * (0.20f + sat * 2.4f) * edgeBias;
                 cr += r * w; cg += g * w; cb += b * w; cw += w;
@@ -552,7 +663,6 @@ public final class LiquidGlassKernel {
             }
             if (cw > 0.01f) {
                 cr /= cw; cg /= cw; cb /= cw;
-                // If outer ring was mostly pale white/gray but this ray crossed a vibrant brand color (Google G!), pull it in!
                 float outerMx = Math.max(cr, Math.max(cg, cb));
                 float outerMn = Math.min(cr, Math.min(cg, cb));
                 float outerSat = outerMx > 0.04f ? (outerMx - outerMn) / outerMx : 0f;
@@ -578,7 +688,6 @@ public final class LiquidGlassKernel {
             }
         }
 
-        // Scan interior so dark apps with bright logos (Netflix red, TikTok cyan/pink!) match border color cleanly
         for (int y = (int) (cy - domeR * 0.72f); y <= (int) (cy + domeR * 0.72f); y += Math.max(1, size / 32)) {
             if (y < 0 || y >= size) continue;
             for (int x = (int) (cx - domeR * 0.72f); x <= (int) (cx + domeR * 0.72f); x += Math.max(1, size / 32)) {

@@ -64,7 +64,7 @@ public class LiquidGlassIconEngine {
         this.pm = appContext.getPackageManager();
         this.iconPx = DisplayUtil.getOptimalIconPx(appContext);
         this.currentSig = prefs.getIconCacheSignature();
-        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v3");
+        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v4");
         if (!diskCacheDir.exists()) diskCacheDir.mkdirs();
 
         int cores = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));
@@ -317,7 +317,7 @@ public class LiquidGlassIconEngine {
             }
 
             if (fg != null) {
-                // Render foreground separately so we can cast a crisp 3D depth drop shadow underneath!
+                // Render foreground separately and puff it into 3D glossy porcelain/ceramic relief!
                 Bitmap fgBmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
                 Canvas fgCanvas = new Canvas(fgBmp);
                 int fgSpan = Math.round(domeDia * 1.48f);
@@ -326,10 +326,18 @@ public class LiquidGlassIconEngine {
                 fg.setBounds(fL, fT, fL + fgSpan, fT + fgSpan);
                 fg.draw(fgCanvas);
 
-                // Subtle 3D elevation shadow behind logo glyph (just like reference photo!)
+                int bounceCol = sampleCenterColor(out, sz);
+                int[] fgPixels = new int[sz * sz];
+                fgBmp.getPixels(fgPixels, 0, sz, 0, 0, sz, sz);
+                LiquidGlassKernel.embossForeground3D(fgPixels, sz, bounceCol);
+                fgBmp.setPixels(fgPixels, 0, sz, 0, 0, sz, sz);
+
+                // Soft multi-offset 3D cast drop shadow beneath embossed glyph
                 Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                shadowPaint.setColorFilter(new PorterDuffColorFilter(0x52000000, PorterDuff.Mode.SRC_IN));
-                canvas.drawBitmap(fgBmp, sz * 0.008f, sz * 0.022f, shadowPaint);
+                shadowPaint.setColorFilter(new PorterDuffColorFilter(0x46000000, PorterDuff.Mode.SRC_IN));
+                canvas.drawBitmap(fgBmp, sz * 0.010f, sz * 0.028f, shadowPaint);
+                shadowPaint.setColorFilter(new PorterDuffColorFilter(0x2A000000, PorterDuff.Mode.SRC_IN));
+                canvas.drawBitmap(fgBmp, -sz * 0.004f, sz * 0.016f, shadowPaint);
 
                 canvas.drawBitmap(fgBmp, 0, 0, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
                 fgBmp.recycle();
@@ -369,11 +377,10 @@ public class LiquidGlassIconEngine {
         }
 
         if (transparentCount > sampleTotal / 6) {
-            // Transparent or shaped legacy logo -> mount cleanly inside glossy tinted 3D backdrop!
+            // Transparent or shaped legacy logo -> mount cleanly inside glossy tinted 3D squircle pillow!
             int bgCol;
             if (avgCount > 0) {
                 bgCol = Color.rgb(avg[0] / avgCount, avg[1] / avgCount, avg[2] / avgCount);
-                // If almost white or very light logo, give it a sleek cool pearl-silver dome
                 if (DisplayUtil.luminance(bgCol) > 0.85f) bgCol = 0xFFEAF0FA;
             } else {
                 bgCol = 0xFFF2F5FC;
@@ -385,16 +392,21 @@ public class LiquidGlassIconEngine {
                     topCol, botCol, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, sz, sz, bgPaint);
 
-            // Slight scale down so full icon silhouette breathes inside circular dome with 3D shadow
+            // Also puff transparent legacy logo into glossy 3D relief!
+            int[] rawPx = new int[sz * sz];
+            raw.getPixels(rawPx, 0, sz, 0, 0, sz, sz);
+            LiquidGlassKernel.embossForeground3D(rawPx, sz, bgCol);
+            raw.setPixels(rawPx, 0, sz, 0, 0, sz, sz);
+
             canvas.save();
             canvas.scale(0.86f, 0.86f, cx, cy);
             Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            shadowPaint.setColorFilter(new PorterDuffColorFilter(0x40000000, PorterDuff.Mode.SRC_IN));
-            canvas.drawBitmap(raw, sz * 0.008f, sz * 0.022f, shadowPaint);
+            shadowPaint.setColorFilter(new PorterDuffColorFilter(0x46000000, PorterDuff.Mode.SRC_IN));
+            canvas.drawBitmap(raw, sz * 0.010f, sz * 0.026f, shadowPaint);
             canvas.drawBitmap(raw, 0, 0, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
             canvas.restore();
         } else {
-            // Full bleed square icon -> scale slightly so corners never show inside circular dome
+            // Full bleed square icon -> scale slightly so corners blend cleanly into 3D squircle pillow
             canvas.save();
             canvas.scale(1.06f, 1.06f, cx, cy);
             canvas.drawBitmap(raw, 0, 0, new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG));
@@ -402,6 +414,22 @@ public class LiquidGlassIconEngine {
         }
         raw.recycle();
         return out;
+    }
+
+    private int sampleCenterColor(Bitmap bmp, int sz) {
+        int r = 0, g = 0, b = 0, c = 0;
+        int[] xs = {sz / 4, sz / 2, (sz * 3) / 4};
+        int[] ys = {sz / 4, (sz * 3) / 4};
+        for (int x : xs) {
+            for (int y : ys) {
+                int p = bmp.getPixel(x, y);
+                if (Color.alpha(p) > 120) {
+                    r += Color.red(p); g += Color.green(p); b += Color.blue(p); c++;
+                }
+            }
+        }
+        if (c == 0) return 0xFF3A98FF;
+        return Color.rgb(r / c, g / c, b / c);
     }
 
     private void drawSettingsShortcutSource(Canvas c, int sz, float cx, float cy, float domeDia) {

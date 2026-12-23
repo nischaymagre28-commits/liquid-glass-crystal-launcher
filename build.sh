@@ -10,7 +10,7 @@ PLATFORM="$SDK/platforms/android-35/android.jar"
 KEYSTORE="$ROOT/liquidglass.jks"
 APK_UNSIGNED="$OUT/LiquidGlassLauncher-unsigned.apk"
 APK_ALIGNED="$OUT/LiquidGlassLauncher-aligned.apk"
-APK_FINAL="$OUT/LiquidGlassLauncher-v2.0.apk"
+APK_FINAL="$OUT/LiquidGlassLauncher-v3.0.apk"
 
 rm -rf "$OUT"
 mkdir -p "$OUT/compiled_res" "$OUT/gen" "$OUT/classes" "$OUT/dex"

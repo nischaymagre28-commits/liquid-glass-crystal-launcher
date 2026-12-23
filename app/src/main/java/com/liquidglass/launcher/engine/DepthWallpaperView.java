@@ -59,6 +59,9 @@ public class DepthWallpaperView extends View {
     private Bitmap wallpaperBitmap;
     private int loadedWpMode = -999;
     private long loadedCustomStamp = -1L;
+    private int wpAccentTop = 0xFF3E689A;
+    private int wpAccentMid = 0xFF7CA4DE;
+    private int wpAccentBot = 0xFF5CE1FF;
 
     private float tiltX = 0f, tiltY = 0f;
     private float pageScrollProgress = 0f;
@@ -190,6 +193,7 @@ public class DepthWallpaperView extends View {
                     Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
                     if (b != null) {
                         wallpaperBitmap = downscaleIfHuge(b, 1440);
+                        extractWallpaperPalette(wallpaperBitmap);
                         return;
                     }
                 }
@@ -198,9 +202,44 @@ public class DepthWallpaperView extends View {
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inPreferredConfig = Bitmap.Config.RGB_565;
             wallpaperBitmap = BitmapFactory.decodeResource(getResources(), resId, opts);
+            if (wallpaperBitmap != null) extractWallpaperPalette(wallpaperBitmap);
         } catch (Throwable ignored) {
             wallpaperBitmap = null;
         }
+    }
+
+    private void extractWallpaperPalette(Bitmap bmp) {
+        try {
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            int[] topAvg = new int[3], botAvg = new int[3];
+            int tc = 0, bc = 0;
+            int stepX = Math.max(4, w / 16);
+            int stepY = Math.max(4, h / 20);
+            for (int y = stepY; y < h - stepY; y += stepY) {
+                for (int x = stepX; x < w - stepX; x += stepX) {
+                    int p = bmp.getPixel(x, y);
+                    int r = (p >> 16) & 0xFF, g = (p >> 8) & 0xFF, b = p & 0xFF;
+                    if (y < h / 2) {
+                        topAvg[0] += r; topAvg[1] += g; topAvg[2] += b; tc++;
+                    } else {
+                        botAvg[0] += r; botAvg[1] += g; botAvg[2] += b; bc++;
+                    }
+                }
+            }
+            if (tc > 0 && bc > 0) {
+                int avgTop = android.graphics.Color.rgb(topAvg[0] / tc, topAvg[1] / tc, topAvg[2] / tc);
+                int avgBot = android.graphics.Color.rgb(botAvg[0] / bc, botAvg[1] / bc, botAvg[2] / bc);
+                // Keep clock legible & lustrous against its own wallpaper!
+                boolean topLight = DisplayUtil.luminance(avgTop) > 0.58f;
+                wpAccentTop = topLight
+                        ? DisplayUtil.lerpColor(avgBot, 0xFF182A52, 0.52f)
+                        : DisplayUtil.lerpColor(avgTop, 0xFFFFFFFF, 0.72f);
+                wpAccentMid = DisplayUtil.boostSaturation(avgBot, 1.35f);
+                wpAccentBot = topLight
+                        ? DisplayUtil.boostSaturation(DisplayUtil.lerpColor(avgBot, 0xFF3E78FF, 0.40f), 1.35f)
+                        : DisplayUtil.boostSaturation(DisplayUtil.lerpColor(avgBot, 0xFF66EEFF, 0.45f), 1.35f);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private Bitmap downscaleIfHuge(Bitmap b, int maxDim) {
@@ -490,40 +529,107 @@ public class DepthWallpaperView extends View {
         canvas.drawText(timeStr, cx + DisplayUtil.dp(getContext(), 3f) - yawDeg * 0.7f,
                 clockBaseline + DisplayUtil.dp(getContext(), 7f) + pitchDeg * 0.6f, clockShadowPaint);
 
-        // Translucent frosted liquid-glass fill
+        // Translucent frosted liquid-glass / colourful / wallpaper-matched fill!
         clockFillPaint.setTypeface(tf);
         clockFillPaint.setTextSize(textSize);
         clockFillPaint.setTextScaleX(scaleX);
-        int topCol, botCol;
-        if (style == LauncherPrefs.CLOCK_NEON_FROST) {
-            topCol = DisplayUtil.withAlpha(0xFFE6FBFF, Math.round(220 * baseAlpha));
-            botCol = DisplayUtil.withAlpha(wpMode == LauncherPrefs.WP_ROSE_AURA ? 0xFFFF9BD6 : 0xFF56E0FF,
-                    Math.round(142 * baseAlpha));
-        } else if (isLight) {
-            topCol = DisplayUtil.withAlpha(0xFF1D2C4D, Math.round(200 * baseAlpha));
-            botCol = DisplayUtil.withAlpha(0xFF5A79A8, Math.round(92 * baseAlpha));
+        int colorMode = prefs.getClockColorMode();
+        float sheenShift = (float) Math.sin(t4 * 1.15) * textSize * 0.55f + yawDeg * 12f;
+        int alphaHi = Math.round(238 * baseAlpha);
+        int alphaMid = Math.round(198 * baseAlpha);
+        int alphaLo = Math.round(138 * baseAlpha);
+        int strokeCol1 = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 225 : 240) * baseAlpha));
+        int strokeCol2 = DisplayUtil.withAlpha(0xFF8BE2FF, Math.round(150 * baseAlpha));
+
+        if (colorMode == LauncherPrefs.CLOCK_COLOR_GLASS || style == LauncherPrefs.CLOCK_NEON_FROST && colorMode == LauncherPrefs.CLOCK_COLOR_GLASS) {
+            // Ultra-clear frosted liquid glass numerals
+            int topC = DisplayUtil.withAlpha(isLight ? 0xFF283C66 : 0xFFFFFFFF, Math.round((isLight ? 145 : 178) * baseAlpha));
+            int midC = DisplayUtil.withAlpha(isLight ? 0xFF88A9D6 : 0xFFD0EDFF, Math.round(72 * baseAlpha));
+            int botC = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 155 : 132) * baseAlpha));
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 0.5f, clockBaseline - textSize * 0.85f,
+                    cx + textSize * 0.5f, clockBaseline + textSize * 0.08f,
+                    new int[]{topC, midC, botC}, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+            strokeCol1 = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(248 * baseAlpha));
+            strokeCol2 = DisplayUtil.withAlpha(isLight ? 0xFF5A8BFF : 0xFF8CEBFF, Math.round(180 * baseAlpha));
+        } else if (colorMode == LauncherPrefs.CLOCK_COLOR_RAINBOW) {
+            // Colourful liquid rainbow prism gradient shifting smoothly!
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 1.15f + sheenShift * 0.6f, clockBaseline - textSize * 0.78f,
+                    cx + textSize * 1.15f + sheenShift * 0.6f, clockBaseline + textSize * 0.06f,
+                    new int[]{
+                            DisplayUtil.withAlpha(0xFF2CF5FF, alphaHi),
+                            DisplayUtil.withAlpha(0xFF5386FF, alphaMid),
+                            DisplayUtil.withAlpha(0xFFCC4DFF, alphaHi),
+                            DisplayUtil.withAlpha(0xFFFF4D9B, alphaMid),
+                            DisplayUtil.withAlpha(0xFFFFC13B, alphaHi)
+                    }, null, Shader.TileMode.CLAMP));
+            strokeCol1 = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(235 * baseAlpha));
+            strokeCol2 = DisplayUtil.withAlpha(0xFFFFA8E2, Math.round(185 * baseAlpha));
+        } else if (colorMode == LauncherPrefs.CLOCK_COLOR_SUNSET) {
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 0.4f, clockBaseline - textSize * 0.86f,
+                    cx + textSize * 0.4f, clockBaseline + textSize * 0.08f,
+                    new int[]{
+                            DisplayUtil.withAlpha(0xFFFFDA78, alphaHi),
+                            DisplayUtil.withAlpha(0xFFFF6E7F, alphaMid),
+                            DisplayUtil.withAlpha(0xFFB339FF, alphaLo + 45)
+                    }, null, Shader.TileMode.CLAMP));
+            strokeCol2 = DisplayUtil.withAlpha(0xFFFFC09A, Math.round(190 * baseAlpha));
+        } else if (colorMode == LauncherPrefs.CLOCK_COLOR_AURORA) {
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 0.5f, clockBaseline - textSize * 0.86f,
+                    cx + textSize * 0.5f, clockBaseline + textSize * 0.08f,
+                    new int[]{
+                            DisplayUtil.withAlpha(0xFF8CFFDF, alphaHi),
+                            DisplayUtil.withAlpha(0xFF29D5FF, alphaMid),
+                            DisplayUtil.withAlpha(0xFF3A5BFF, alphaLo + 50)
+                    }, null, Shader.TileMode.CLAMP));
+            strokeCol2 = DisplayUtil.withAlpha(0xFF8CF7FF, Math.round(195 * baseAlpha));
+        } else if (colorMode == LauncherPrefs.CLOCK_COLOR_GOLD) {
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 0.3f, clockBaseline - textSize * 0.86f,
+                    cx + textSize * 0.3f, clockBaseline + textSize * 0.08f,
+                    new int[]{
+                            DisplayUtil.withAlpha(0xFFFFF4CC, alphaHi),
+                            DisplayUtil.withAlpha(0xFFFFC44D, alphaMid),
+                            DisplayUtil.withAlpha(0xFFC47A16, alphaLo + 35)
+                    }, null, Shader.TileMode.CLAMP));
+            strokeCol2 = DisplayUtil.withAlpha(0xFFFFE49E, Math.round(195 * baseAlpha));
         } else {
-            topCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(240 * baseAlpha));
-            botCol = DisplayUtil.withAlpha(0xFFBFE4FF, Math.round(112 * baseAlpha));
+            // CLOCK_COLOR_WALLPAPER (Default!) — auto-matched lush glass gradient for EVERY wallpaper!
+            int c1, c2, c3;
+            switch (wpMode) {
+                case LauncherPrefs.WP_MIDNIGHT_AQUA:
+                    c1 = 0xFFFFFFFF; c2 = 0xFF7CF4FF; c3 = 0xFF1A9FC2; strokeCol2 = DisplayUtil.withAlpha(0xFF6EF5FF, Math.round(195 * baseAlpha)); break;
+                case LauncherPrefs.WP_ROSE_AURA:
+                    c1 = 0xFF5A2E6E; c2 = 0xFFC75B9E; c3 = 0xFFF39988; strokeCol2 = DisplayUtil.withAlpha(0xFFFFD8EE, Math.round(210 * baseAlpha)); break;
+                case LauncherPrefs.WP_EMERALD_MIST:
+                    c1 = 0xFFF4FFE8; c2 = 0xFF88F5CE; c3 = 0xFF238A7B; strokeCol2 = DisplayUtil.withAlpha(0xFFD0FFE8, Math.round(195 * baseAlpha)); break;
+                case LauncherPrefs.WP_OBSIDIAN_PRISM:
+                    c1 = 0xFFFFFFFF; c2 = 0xFFB394FF; c3 = 0xFF4CE8FF; strokeCol2 = DisplayUtil.withAlpha(0xFFFF79D0, Math.round(185 * baseAlpha)); break;
+                case LauncherPrefs.WP_CUSTOM_GALLERY:
+                    c1 = wpAccentTop; c2 = wpAccentMid; c3 = wpAccentBot; strokeCol2 = DisplayUtil.withAlpha(wpAccentBot, Math.round(195 * baseAlpha)); break;
+                case LauncherPrefs.WP_CRYSTAL_ALPINE:
+                default:
+                    c1 = 0xFF1D3566; c2 = 0xFF4A86E8; c3 = 0xFF9E7BFF; strokeCol2 = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(235 * baseAlpha)); break;
+            }
+            clockFillPaint.setShader(new LinearGradient(cx - textSize * 0.45f, clockBaseline - textSize * 0.86f,
+                    cx + textSize * 0.45f, clockBaseline + textSize * 0.08f,
+                    new int[]{
+                            DisplayUtil.withAlpha(c1, Math.round(235 * baseAlpha)),
+                            DisplayUtil.withAlpha(c2, Math.round(188 * baseAlpha)),
+                            DisplayUtil.withAlpha(c3, Math.round(150 * baseAlpha))
+                    }, new float[]{0f, 0.54f, 1f}, Shader.TileMode.CLAMP));
         }
-        clockFillPaint.setShader(new LinearGradient(0, clockBaseline - textSize * 0.85f,
-                0, clockBaseline + textSize * 0.08f, topCol, botCol, Shader.TileMode.CLAMP));
+
         canvas.drawText(timeStr, cx, clockBaseline, clockFillPaint);
         clockFillPaint.setShader(null);
 
         // Dynamic moving specular liquid-glass outline synced to 4D sway!
-        float sheenShift = (float) Math.sin(t4 * 1.1) * textSize * 0.55f + yawDeg * 12f;
         clockStrokePaint.setTypeface(tf);
         clockStrokePaint.setTextSize(textSize);
         clockStrokePaint.setTextScaleX(scaleX);
         clockStrokePaint.setStrokeWidth(strokeW);
         clockStrokePaint.setShader(new LinearGradient(cx - textSize + sheenShift, clockBaseline - textSize * 0.8f,
                 cx + textSize + sheenShift, clockBaseline,
-                new int[]{
-                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 215 : 235) * baseAlpha)),
-                        DisplayUtil.withAlpha(0xFF8BE2FF, Math.round(135 * baseAlpha)),
-                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 165 : 205) * baseAlpha))
-                }, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{strokeCol1, strokeCol2, strokeCol1},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawText(timeStr, cx, clockBaseline, clockStrokePaint);
         clockStrokePaint.setShader(null);
 

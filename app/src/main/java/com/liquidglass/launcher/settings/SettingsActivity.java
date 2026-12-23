@@ -55,6 +55,9 @@ public class SettingsActivity extends Activity {
     private ImageView[] previewIcons = new ImageView[4];
     private LinearLayout previewBar;
     private View backdropView;
+    private com.liquidglass.launcher.engine.WaterRippleOverlayView settingsRipples;
+    private long lastTrailMs = 0L;
+    private float lastTrailX = -999f, lastTrailY = -999f;
     private int topInset = 0, botInset = 0;
     private final java.util.concurrent.atomic.AtomicInteger previewSeq = new java.util.concurrent.atomic.AtomicInteger(0);
 
@@ -104,6 +107,11 @@ public class SettingsActivity extends Activity {
         scroll.addView(content);
         root.addView(scroll);
 
+        settingsRipples = new com.liquidglass.launcher.engine.WaterRippleOverlayView(this);
+        root.addView(settingsRipples, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 android.graphics.Insets sys = insets.getInsets(WindowInsets.Type.systemBars());
@@ -120,6 +128,26 @@ public class SettingsActivity extends Activity {
 
         setContentView(root);
         populateSections();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (settingsRipples != null && prefs != null && prefs.isTouchWaterRipples()) {
+            int action = ev.getActionMasked();
+            float rx = ev.getRawX(), ry = ev.getRawY();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                lastTrailX = rx; lastTrailY = ry;
+                lastTrailMs = android.os.SystemClock.uptimeMillis();
+                settingsRipples.spawnTapRipple(rx, ry, prefs.isWallpaperLight() ? 0xFF2EA0FF : 0xFF7CEEFF);
+            } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastTrailMs >= 50L && Math.hypot(rx - lastTrailX, ry - lastTrailY) >= DisplayUtil.dp(this, 16f)) {
+                    lastTrailX = rx; lastTrailY = ry; lastTrailMs = now;
+                    settingsRipples.spawnTrailDrop(rx, ry, prefs.isWallpaperLight() ? 0xFF56BDFF : 0xFF9DF2FF);
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     private void rebuildKeepPosition() {
@@ -251,6 +279,9 @@ public class SettingsActivity extends Activity {
         addChipRow(depthCard, "Depth Clock Style",
                 new String[]{"Glass Serif", "Modern", "Tall Crystal", "Bold", "Neon Frost", "Hidden"},
                 prefs.getClockStyle(), subTc, isLight, idx -> prefs.setClockStyle(idx));
+        addChipRow(depthCard, "Clock Color Theme",
+                new String[]{"Wallpaper Match", "Clear Glass", "Rainbow Prism", "Sunset", "Aurora", "Gold"},
+                prefs.getClockColorMode(), subTc, isLight, idx -> prefs.setClockColorMode(idx));
         addSlider(depthCard, "Clock Size", 70, 130, prefs.getClockSizePercent(), "%", tc, subTc,
                 v -> prefs.setClockSizePercent(v));
         addSlider(depthCard, "Clock Opacity", 45, 100, prefs.getClockOpacityPercent(), "%", tc, subTc,
@@ -317,8 +348,8 @@ public class SettingsActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Liquid Glass Crystal v2.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
-                + "3D Glossy Crystal Icons  •  4D Parallax  •  Water-Drop Touch FX  •  Zero App Drawer");
+        footer.setText("Liquid Glass Crystal v3.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
+                + "3D Puffy Squircle Icons  •  Wallpaper-Match / Glass / Rainbow Clock  •  Water-Drop FX");
         footer.setTextSize(11.5f);
         footer.setTextColor(subTc);
         footer.setGravity(Gravity.CENTER);

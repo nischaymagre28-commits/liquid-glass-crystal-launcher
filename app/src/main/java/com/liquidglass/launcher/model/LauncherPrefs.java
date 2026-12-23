@@ -58,6 +58,14 @@ public class LauncherPrefs {
     public static final int CLOCK_NEON_FROST = 4;
     public static final int CLOCK_HIDDEN = 5;
 
+    // Clock color modes (v3.0!)
+    public static final int CLOCK_COLOR_WALLPAPER = 0;  // Auto-matches active wallpaper (even gallery photo!)
+    public static final int CLOCK_COLOR_GLASS = 1;      // Ultra-clear frosted liquid glass
+    public static final int CLOCK_COLOR_RAINBOW = 2;    // Colourful liquid prism gradient
+    public static final int CLOCK_COLOR_SUNSET = 3;     // Coral peach -> hot pink -> violet
+    public static final int CLOCK_COLOR_AURORA = 4;     // Aqua -> emerald -> sapphire
+    public static final int CLOCK_COLOR_GOLD = 5;       // Champagne -> molten gold
+
     // Glass tints
     public static final int TINT_CRYSTAL_CLEAR = 0;
     public static final int TINT_ICE_BLUE = 1;
@@ -184,12 +192,16 @@ public class LauncherPrefs {
     public boolean isShowDepthForeground() { return sp.getBoolean("show_depth_foreground", true); }
     public void setShowDepthForeground(boolean v) { putBool("show_depth_foreground", v); }
 
-    public boolean isShowFloatingBubbles() { return sp.getBoolean("show_floating_bubbles", true); }
-    public void setShowFloatingBubbles(boolean v) { putBool("show_floating_bubbles", v); }
+    // v3 key ensures upgrading users immediately get bubble animation turned OFF as requested!
+    public boolean isShowFloatingBubbles() { return sp.getBoolean("show_floating_bubbles_v3", false); }
+    public void setShowFloatingBubbles(boolean v) { putBool("show_floating_bubbles_v3", v); }
 
     // Depth Clock
     public int getClockStyle() { return sp.getInt("clock_style", CLOCK_GLASS_SERIF); }
     public void setClockStyle(int v) { putInt("clock_style", v); }
+
+    public int getClockColorMode() { return sp.getInt("clock_color_mode", CLOCK_COLOR_WALLPAPER); }
+    public void setClockColorMode(int v) { putInt("clock_color_mode", v); }
 
     public int getClockSizePercent() { return sp.getInt("clock_size_percent", 100); }
     public void setClockSizePercent(int v) { putInt("clock_size_percent", v); }
@@ -254,7 +266,7 @@ public class LauncherPrefs {
     public void setWelcomeDismissed(boolean v) { putBool("welcome_dismissed", v); }
 
     public String getIconCacheSignature() {
-        return "v2_b" + getGlassBevelStyle()
+        return "v3_b" + getGlassBevelStyle()
                 + "_bs" + getGlassBevelSize()
                 + "_bm" + getBorderColorMatch()
                 + "_r" + getGlassRimIntensity()

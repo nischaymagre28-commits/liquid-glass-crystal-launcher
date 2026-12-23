@@ -140,11 +140,18 @@ public class WaterRippleOverlayView extends View {
             canvas.drawCircle(r.x, r.y, rad, fillPaint);
             fillPaint.setShader(null);
 
+            // 2.5) Subtle refractive outer meniscus lip (makes water drop pop clearly on bright pearl wallpapers!)
+            float wOuter = r.type == TYPE_SPLASH ? 5.2f : (r.type == TYPE_TAP ? 4.0f : 2.6f);
+            ringPaint.setStrokeWidth(dpUnit * wOuter * (1f - t * 0.45f));
+            ringPaint.setColor(DisplayUtil.withAlpha(0xFF0E4A7A,
+                    Math.round((r.type == TYPE_TRAIL ? 56 : 92) * fade)));
+            canvas.drawCircle(r.x, r.y, rad + dpUnit * 1.4f, ringPaint);
+
             // 3) Primary razor-sharp white specular water wave ring
-            float w1 = r.type == TYPE_SPLASH ? 3.6f : (r.type == TYPE_TAP ? 2.6f : 1.7f);
-            ringPaint.setStrokeWidth(dpUnit * w1 * (1f - t * 0.55f));
+            float w1 = r.type == TYPE_SPLASH ? 3.8f : (r.type == TYPE_TAP ? 2.8f : 1.9f);
+            ringPaint.setStrokeWidth(dpUnit * w1 * (1f - t * 0.50f));
             ringPaint.setColor(DisplayUtil.withAlpha(0xFFFFFFFF,
-                    Math.round((r.type == TYPE_TRAIL ? 165 : 230) * fade)));
+                    Math.round((r.type == TYPE_TRAIL ? 185 : 245) * fade)));
             canvas.drawCircle(r.x, r.y, rad, ringPaint);
 
             // 4) Secondary chromatic aqua/app-color wave ring
