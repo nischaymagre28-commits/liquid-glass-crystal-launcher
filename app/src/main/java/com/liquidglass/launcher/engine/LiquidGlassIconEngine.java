@@ -64,7 +64,7 @@ public class LiquidGlassIconEngine {
         this.pm = appContext.getPackageManager();
         this.iconPx = DisplayUtil.getOptimalIconPx(appContext);
         this.currentSig = prefs.getIconCacheSignature();
-        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v4");
+        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v5");
         if (!diskCacheDir.exists()) diskCacheDir.mkdirs();
 
         int cores = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));

@@ -196,17 +196,17 @@ public class LauncherPrefs {
     public boolean isShowFloatingBubbles() { return sp.getBoolean("show_floating_bubbles_v3", false); }
     public void setShowFloatingBubbles(boolean v) { putBool("show_floating_bubbles_v3", v); }
 
-    // Depth Clock
-    public int getClockStyle() { return sp.getInt("clock_style", CLOCK_GLASS_SERIF); }
-    public void setClockStyle(int v) { putInt("clock_style", v); }
+    // v4 keys automatically switch updating users to pure transparent liquid-glass clock!
+    public int getClockStyle() { return sp.getInt("clock_style_v4", CLOCK_MODERN_ROUNDED); }
+    public void setClockStyle(int v) { putInt("clock_style_v4", v); }
 
-    public int getClockColorMode() { return sp.getInt("clock_color_mode", CLOCK_COLOR_WALLPAPER); }
-    public void setClockColorMode(int v) { putInt("clock_color_mode", v); }
+    public int getClockColorMode() { return sp.getInt("clock_color_mode_v4", CLOCK_COLOR_GLASS); }
+    public void setClockColorMode(int v) { putInt("clock_color_mode_v4", v); }
 
-    public int getClockSizePercent() { return sp.getInt("clock_size_percent", 100); }
+    public int getClockSizePercent() { return sp.getInt("clock_size_percent", 104); }
     public void setClockSizePercent(int v) { putInt("clock_size_percent", v); }
 
-    public int getClockOpacityPercent() { return sp.getInt("clock_opacity_percent", 90); }
+    public int getClockOpacityPercent() { return sp.getInt("clock_opacity_percent", 94); }
     public void setClockOpacityPercent(int v) { putInt("clock_opacity_percent", v); }
 
     public int getClockDepthOffset() { return sp.getInt("clock_depth_offset", 42); }
@@ -266,7 +266,7 @@ public class LauncherPrefs {
     public void setWelcomeDismissed(boolean v) { putBool("welcome_dismissed", v); }
 
     public String getIconCacheSignature() {
-        return "v3_b" + getGlassBevelStyle()
+        return "v4_b" + getGlassBevelStyle()
                 + "_bs" + getGlassBevelSize()
                 + "_bm" + getBorderColorMatch()
                 + "_r" + getGlassRimIntensity()

@@ -279,8 +279,8 @@ public class SettingsActivity extends Activity {
         addChipRow(depthCard, "Depth Clock Style",
                 new String[]{"Glass Serif", "Modern", "Tall Crystal", "Bold", "Neon Frost", "Hidden"},
                 prefs.getClockStyle(), subTc, isLight, idx -> prefs.setClockStyle(idx));
-        addChipRow(depthCard, "Clock Color Theme",
-                new String[]{"Wallpaper Match", "Clear Glass", "Rainbow Prism", "Sunset", "Aurora", "Gold"},
+        addChipRow(depthCard, "Clock Color / Texture",
+                new String[]{"Wallpaper Match", "Pure Liquid Glass", "Rainbow Prism", "Sunset", "Aurora", "Gold"},
                 prefs.getClockColorMode(), subTc, isLight, idx -> prefs.setClockColorMode(idx));
         addSlider(depthCard, "Clock Size", 70, 130, prefs.getClockSizePercent(), "%", tc, subTc,
                 v -> prefs.setClockSizePercent(v));
@@ -348,8 +348,8 @@ public class SettingsActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Liquid Glass Crystal v3.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
-                + "3D Puffy Squircle Icons  •  Wallpaper-Match / Glass / Rainbow Clock  •  Water-Drop FX");
+        footer.setText("Liquid Glass Crystal v4.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
+                + "Round Crystal-Glass Icons  •  Pure Liquid Glass Clock  •  Water-Drop Touch FX");
         footer.setTextSize(11.5f);
         footer.setTextColor(subTc);
         footer.setGravity(Gravity.CENTER);
