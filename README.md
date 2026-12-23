@@ -6,11 +6,12 @@ Built for broad Android compatibility (`minSdk 26` / Android 8.0 → `targetSdk 
 
 ## Download APK
 
-Grab the ready-to-install signed APK (`v2` + `v3` signed) from the **[Releases](../../releases/latest)** tab!
+Tap to download the ready-to-install signed APK (`v2` + `v3` signed, `1.1 MB`):
 
+- **[Download LiquidGlassLauncher-v1.0.apk](https://github.com/nischaymagre28-commits/liquid-glass-crystal-launcher/raw/main/dist/LiquidGlassLauncher-v1.0.apk)**
 - **Package**: `com.liquidglass.launcher`
 - **Version**: `1.0.0`
-- **APK Size**: ~`1.1 MB`
+- **SHA-256**: `cbd842f4a3eaa7eede6b973ce488c4a0df2e9c37fd33570fe8a37090336371a8`
 - **Permissions**: `QUERY_ALL_PACKAGES` (to list all system + installed apps), `VIBRATE`, `EXPAND_STATUS_BAR`, `REQUEST_DELETE_PACKAGES` — **100% offline, zero internet permission, zero ads**.
 
 ## Optical Liquid Glass Shader Preview
