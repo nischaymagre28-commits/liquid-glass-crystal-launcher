@@ -64,7 +64,7 @@ public class LiquidGlassIconEngine {
         this.pm = appContext.getPackageManager();
         this.iconPx = DisplayUtil.getOptimalIconPx(appContext);
         this.currentSig = prefs.getIconCacheSignature();
-        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v2");
+        this.diskCacheDir = new File(appContext.getCacheDir(), "lg_icons_v3");
         if (!diskCacheDir.exists()) diskCacheDir.mkdirs();
 
         int cores = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));
@@ -258,6 +258,8 @@ public class LiquidGlassIconEngine {
     private LiquidGlassKernel.Params buildParams(int seed) {
         LiquidGlassKernel.Params p = new LiquidGlassKernel.Params();
         p.bevelStyle = prefs.getGlassBevelStyle();
+        p.bezelSize = prefs.getGlassBevelSize() / 100f;
+        p.borderColorMatch = prefs.getBorderColorMatch() / 100f;
         p.rimIntensity = prefs.getGlassRimIntensity() / 100f;
         p.causticStrength = prefs.getCausticGlowStrength() / 100f;
         p.domeGloss = prefs.getDomeGlossStrength() / 100f;

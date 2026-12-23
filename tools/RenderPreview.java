@@ -38,9 +38,11 @@ public class RenderPreview {
             LiquidGlassKernel.Params p = new LiquidGlassKernel.Params();
             p.bevelStyle = LiquidGlassKernel.BEVEL_WAVY_MOLTEN;
             p.seed = seeds[i];
-            p.rimIntensity = 0.88f;
-            p.causticStrength = 0.85f;
-            p.domeGloss = 0.80f;
+            p.rimIntensity = 0.92f;
+            p.causticStrength = 0.92f;
+            p.domeGloss = 0.90f;
+            p.bezelSize = 0.72f;
+            p.borderColorMatch = 0.92f;
             LiquidGlassKernel.Output out = LiquidGlassKernel.render(srcPx, iconSz, p);
 
             BufferedImage res = new BufferedImage(iconSz, iconSz, BufferedImage.TYPE_INT_ARGB);
@@ -55,10 +57,10 @@ public class RenderPreview {
             g.drawImage(res, x, yDark, null);
         }
         long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
-        System.out.println("Rendered 8 liquid glass 192x192 icons in " + elapsedMs + " ms (" + (elapsedMs / 8.0) + " ms/icon)");
+        System.out.println("Rendered 8 liquid glass v2.0 192x192 icons in " + elapsedMs + " ms (" + (elapsedMs / 8.0) + " ms/icon)");
         g.dispose();
 
-        File outFile = new File("/home/antigravity/LiquidGlassLauncher/tools/preview_icons.png");
+        File outFile = new File("/home/antigravity/LiquidGlassLauncher/docs/preview_icons.png");
         ImageIO.write(sheet, "PNG", outFile);
         System.out.println("Saved: " + outFile.getAbsolutePath());
     }

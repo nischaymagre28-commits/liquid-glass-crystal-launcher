@@ -77,6 +77,8 @@ public class HomeActivity extends Activity {
     private int lastDockSize = -1;
     private int lastClockStyle = -1;
     private String lastIconSig = "";
+    private long lastTrailMs = 0L;
+    private float lastTrailX = -999f, lastTrailY = -999f;
 
     private final List<AppItem> allAppsCache = new ArrayList<>();
 
@@ -190,7 +192,6 @@ public class HomeActivity extends Activity {
             @Override
             public void onTapWallpaper(float rawX, float rawY) {
                 if (popupMenu.isShowing()) popupMenu.hide();
-                else rippleOverlay.spawnTapRipple(rawX, rawY, 0xFFA6ECFF);
             }
 
             @Override
@@ -783,6 +784,30 @@ public class HomeActivity extends Activity {
             if (searchOverlay != null && searchOverlay.isShowing()) searchOverlay.hide();
             if (pager != null) pager.snapToPage(0);
         }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (rippleOverlay != null && prefs != null && prefs.isTouchWaterRipples()) {
+            int action = ev.getActionMasked();
+            float rx = ev.getRawX();
+            float ry = ev.getRawY();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                lastTrailX = rx;
+                lastTrailY = ry;
+                lastTrailMs = android.os.SystemClock.uptimeMillis();
+                rippleOverlay.spawnTapRipple(rx, ry, prefs.isWallpaperLight() ? 0xFF3FA8FF : 0xFF7BE8FF);
+            } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastTrailMs >= 42L && Math.hypot(rx - lastTrailX, ry - lastTrailY) >= DisplayUtil.dp(this, 14f)) {
+                    lastTrailX = rx;
+                    lastTrailY = ry;
+                    lastTrailMs = now;
+                    rippleOverlay.spawnTrailDrop(rx, ry, prefs.isWallpaperLight() ? 0xFF5FC0FF : 0xFF9FF2FF);
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override

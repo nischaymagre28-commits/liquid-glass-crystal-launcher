@@ -10,6 +10,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.SystemClock;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
 import android.view.animation.OvershootInterpolator;
@@ -20,12 +21,14 @@ import com.liquidglass.launcher.model.LauncherPrefs;
 import com.liquidglass.launcher.util.DisplayUtil;
 
 /**
- * Displays a single cached 3D optical liquid-glass icon with live animations:
- *  - Gentle organic breathing float (ANIM_FULL)
- *  - Periodic diagonal crystal specular shimmer sweep (ANIM_FULL / ANIM_SHIMMER)
- *  - Gyroscope tilt reflection glow
- *  - Water-drop elastic squash-and-stretch press bounce
- *  - Adaptive label contrast halo
+ * Displays a 3D glossy liquid-glass icon with DISTINCT per-app wobbling/tilting animations!
+ * When ANIM_STYLE_MIXED is active, every app gets its own unique motion personality:
+ *   0: 3D Pendulum Tilt (rotation + rotationX/rotationY perspective sway)
+ *   1: Water-Drop Jelly Wobble (squash-and-stretch organic breathing)
+ *   2: Orbital Figure-8 Float (smooth floating hover + tilt)
+ *   3: Crystal Shimmer Pulse (rhythmic pulse + gleaming rainbow-white sweep)
+ *   4: 3D Gyro Rock / Swing (expressive side-to-side 3D swing reacting to phone tilt)
+ *   5: Rippling Wave Bob (vertical bobbing + delicate tilt rock at crest)
  */
 public class LiquidIconView extends View {
     private final LauncherPrefs prefs;
@@ -35,17 +38,20 @@ public class LiquidIconView extends View {
     private boolean showLabel = true;
     private float tiltX = 0f, tiltY = 0f;
     private float phaseOffset = 0f;
+    private int autoPersonality = 0; // 0..5 unique per app!
     private boolean lifted = false;
 
     private float pressScaleX = 1f, pressScaleY = 1f;
     private ValueAnimator bounceAnim;
     private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Paint shimmerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final android.text.TextPaint labelPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint labelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF drawRect = new RectF();
     private final Path clipCircle = new Path();
     private boolean hostActive = true;
     private long shimmerCycleSeed = 0L;
+
     private String cachedLabelSrc = "";
     private float cachedLabelWidth = -1f;
     private float cachedLabelSize = -1f;
@@ -58,13 +64,16 @@ public class LiquidIconView extends View {
         setWillNotDraw(false);
         labelPaint.setTextAlign(Paint.Align.CENTER);
         labelPaint.setFakeBoldText(false);
+        // Deep crisp 3D perspective camera distance for rotationX / rotationY
+        setCameraDistance(getResources().getDisplayMetrics().density * 4600f);
     }
 
     public void bind(AppItem item, boolean showLabel) {
         this.item = item;
         this.showLabel = showLabel;
         this.phaseOffset = ((item.seed & 0xFFF) / 4096f) * 6.28318f;
-        this.shimmerCycleSeed = Math.abs(item.seed % 4200);
+        this.autoPersonality = Math.abs(item.seed % 6);
+        this.shimmerCycleSeed = Math.abs(item.seed % 3800);
         this.cachedLabelWidth = -1f;
         this.iconBitmap = engine.getCachedIfPresent(item);
         final String key = item.componentKey;
@@ -83,6 +92,12 @@ public class LiquidIconView extends View {
         return item;
     }
 
+    public int getPersonalityIndex() {
+        int pref = prefs.getIconAnimStyle();
+        if (pref == LauncherPrefs.ANIM_STYLE_MIXED) return autoPersonality;
+        return Math.max(0, pref - 1);
+    }
+
     public void setShowLabel(boolean showLabel) {
         this.showLabel = showLabel;
         invalidate();
@@ -95,13 +110,20 @@ public class LiquidIconView extends View {
 
     public void setHostActive(boolean active) {
         this.hostActive = active;
-        if (active) invalidate();
+        if (!active) {
+            setRotation(0f);
+            setRotationX(0f);
+            setRotationY(0f);
+        } else {
+            invalidate();
+        }
     }
 
     public void setLifted(boolean lifted) {
         this.lifted = lifted;
-        animate().scaleX(lifted ? 1.18f : 1f).scaleY(lifted ? 1.18f : 1f)
+        animate().scaleX(lifted ? 1.20f : 1f).scaleY(lifted ? 1.20f : 1f)
                 .alpha(lifted ? 0.94f : 1f)
+                .rotation(0f).rotationX(0f).rotationY(0f)
                 .setDuration(180)
                 .setInterpolator(new OvershootInterpolator(2.0f))
                 .start();
@@ -110,12 +132,11 @@ public class LiquidIconView extends View {
     public void animatePressDown() {
         cancelBounce();
         bounceAnim = ValueAnimator.ofFloat(0f, 1f);
-        bounceAnim.setDuration(120);
+        bounceAnim.setDuration(110);
         bounceAnim.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
-            // Water drop flattens slightly wider when pressed!
-            pressScaleX = 1f + 0.06f * f;
-            pressScaleY = 1f - 0.10f * f;
+            pressScaleX = 1f + 0.08f * f;
+            pressScaleY = 1f - 0.12f * f;
             invalidate();
         });
         bounceAnim.start();
@@ -125,8 +146,8 @@ public class LiquidIconView extends View {
         cancelBounce();
         final float sx = pressScaleX, sy = pressScaleY;
         bounceAnim = ValueAnimator.ofFloat(0f, 1f);
-        bounceAnim.setDuration(320);
-        bounceAnim.setInterpolator(new OvershootInterpolator(2.8f));
+        bounceAnim.setDuration(360);
+        bounceAnim.setInterpolator(new OvershootInterpolator(3.0f));
         bounceAnim.addUpdateListener(a -> {
             float f = (float) a.getAnimatedValue();
             pressScaleX = sx + (1f - sx) * f;
@@ -137,13 +158,14 @@ public class LiquidIconView extends View {
     }
 
     public void playEntrancePop(long delayMs) {
-        setScaleX(0.55f);
-        setScaleY(0.55f);
+        setScaleX(0.45f);
+        setScaleY(0.45f);
         setAlpha(0f);
-        animate().scaleX(1f).scaleY(1f).alpha(1f)
+        setRotation((autoPersonality % 2 == 0 ? -12f : 12f));
+        animate().scaleX(1f).scaleY(1f).alpha(1f).rotation(0f)
                 .setStartDelay(delayMs)
-                .setDuration(380)
-                .setInterpolator(new OvershootInterpolator(1.9f))
+                .setDuration(420)
+                .setInterpolator(new OvershootInterpolator(2.1f))
                 .start();
     }
 
@@ -163,80 +185,132 @@ public class LiquidIconView extends View {
         int animMode = prefs.getIconAnimMode();
         boolean batteryMode = prefs.getPerfMode() == LauncherPrefs.PERF_BATTERY;
         float speedMult = prefs.getAnimSpeedPercent() / 100f;
+        float wobbleAmt = prefs.getIconWobbleStrength() / 100f;
         long now = SystemClock.uptimeMillis();
 
         float labelSpace = (showLabel && prefs.isShowLabels())
-                ? DisplayUtil.sp(getContext(), prefs.getLabelSizeSp()) + DisplayUtil.dp(getContext(), 7f)
+                ? DisplayUtil.sp(getContext(), prefs.getLabelSizeSp()) + DisplayUtil.dp(getContext(), 6f)
                 : 0f;
 
-        float availW = w - DisplayUtil.dp(getContext(), 4f);
-        float availH = h - labelSpace - DisplayUtil.dp(getContext(), 2f);
+        float availW = w - DisplayUtil.dp(getContext(), 2f);
+        float availH = h - labelSpace - DisplayUtil.dp(getContext(), 1f);
         float sizeScale = prefs.getIconSizePercent() / 100f;
-        float iconSize = Math.min(availW, availH) * 0.94f * Math.min(1.16f, sizeScale);
+        // Let the larger crystal glass layer breathe prominently inside each grid cell!
+        float iconSize = Math.min(availW, availH) * 0.96f * Math.min(1.18f, sizeScale);
 
         float cx = w * 0.5f;
         float cy = (h - labelSpace) * 0.5f;
 
-        // Continuous organic liquid floating breath
-        float floatY = 0f;
-        float breath = 1f;
-        if (hostActive && !batteryMode && !lifted && animMode == LauncherPrefs.ANIM_FULL) {
-            double t = now * 0.0018 * speedMult + phaseOffset;
-            floatY = (float) Math.sin(t) * DisplayUtil.dp(getContext(), 1.9f);
-            breath = 1f + (float) Math.cos(t * 0.85) * 0.015f;
+        // Per-app distinct 3D "hilte hue" animation personality!
+        float offX = 0f, offY = 0f;
+        float animSX = 1f, animSY = 1f;
+        float rotZ = 0f, rotX = 0f, rotY = 0f;
+        float dpUnit = DisplayUtil.dp(getContext(), 1f);
+
+        if (hostActive && !batteryMode && !lifted && animMode == LauncherPrefs.ANIM_FULL && wobbleAmt > 0.01f) {
+            double t = now * 0.0022 * speedMult + phaseOffset;
+            int personality = getPersonalityIndex();
+            switch (personality) {
+                case 0: // 3D Pendulum Sway
+                    rotZ = (float) Math.sin(t) * 4.8f * wobbleAmt;
+                    rotY = (float) Math.cos(t * 0.85) * 10.5f * wobbleAmt;
+                    rotX = (float) Math.sin(t * 0.7) * 6.5f * wobbleAmt;
+                    offY = (float) Math.sin(t * 1.1) * 1.8f * dpUnit * wobbleAmt;
+                    break;
+                case 1: // Water-Drop Jelly Wobble (squash & stretch!)
+                    float j = (float) Math.sin(t * 1.35);
+                    animSX = 1f + j * 0.055f * wobbleAmt;
+                    animSY = 1f - j * 0.052f * wobbleAmt;
+                    offY = (float) Math.cos(t * 1.35) * 2.2f * dpUnit * wobbleAmt;
+                    rotZ = (float) Math.sin(t * 0.65) * 2.4f * wobbleAmt;
+                    break;
+                case 2: // Orbital Figure-8 Float
+                    offX = (float) Math.sin(t * 0.9) * 2.6f * dpUnit * wobbleAmt;
+                    offY = (float) Math.sin(t * 1.8) * 2.1f * dpUnit * wobbleAmt;
+                    rotY = (float) Math.sin(t * 0.9) * 8.5f * wobbleAmt;
+                    rotX = (float) Math.cos(t * 1.8) * 5.0f * wobbleAmt;
+                    break;
+                case 3: // Crystal Shimmer Pulse
+                    float pulse = (float) Math.sin(t * 1.25);
+                    float ps = 1f + pulse * 0.042f * wobbleAmt;
+                    animSX = ps; animSY = ps;
+                    rotZ = (float) Math.cos(t * 0.8) * 3.0f * wobbleAmt;
+                    rotX = pulse * 6.0f * wobbleAmt;
+                    break;
+                case 4: // 3D Gyro Rock / Swing
+                    rotY = (float) Math.sin(t * 1.05) * 14.5f * wobbleAmt;
+                    rotZ = (float) Math.cos(t * 1.05) * 3.6f * wobbleAmt;
+                    offX = (float) Math.sin(t * 1.05) * 1.8f * dpUnit * wobbleAmt;
+                    break;
+                case 5: // Rippling Wave Bob
+                default:
+                    float wv = (float) Math.sin(t * 1.45);
+                    offY = wv * 3.2f * dpUnit * wobbleAmt;
+                    rotZ = (float) Math.cos(t * 1.45) * 4.2f * wobbleAmt;
+                    rotX = -wv * 8.0f * wobbleAmt;
+                    break;
+            }
         }
 
-        float finalScaleX = pressScaleX * breath;
-        float finalScaleY = pressScaleY * breath;
+        // Layer live phone gyroscope tilt on top for genuine 3D/4D holographic depth!
+        if (!lifted && !batteryMode) {
+            float gFactor = (prefs.getParallaxStrength() / 100f);
+            rotY += tiltX * 12f * gFactor;
+            rotX -= tiltY * 10f * gFactor;
+            setRotation(rotZ);
+            setRotationX(rotX);
+            setRotationY(rotY);
+        }
+
+        float finalScaleX = pressScaleX * animSX;
+        float finalScaleY = pressScaleY * animSY;
         float half = iconSize * 0.5f;
-        drawRect.set(cx - half, cy - half + floatY, cx + half, cy + half + floatY);
+        drawRect.set(cx - half + offX, cy - half + offY, cx + half + offX, cy + half + offY);
 
         canvas.save();
-        canvas.scale(finalScaleX, finalScaleY, cx, cy + floatY);
+        canvas.scale(finalScaleX, finalScaleY, cx + offX, cy + offY);
 
         if (iconBitmap != null && !iconBitmap.isRecycled()) {
             canvas.drawBitmap(iconBitmap, null, drawRect, bmpPaint);
         } else {
-            // Delicate temporary crystal loading placeholder circle
             bmpPaint.setColor(0x55FFFFFF);
-            canvas.drawCircle(cx, cy + floatY, iconSize * 0.36f, bmpPaint);
+            canvas.drawCircle(cx + offX, cy + offY, iconSize * 0.36f, bmpPaint);
             bmpPaint.setColor(0xFFFFFFFF);
         }
 
-        // Animated diagonal crystal specular shimmer + gyro tilt glint
+        // Dynamic sweeping glossy crystal specular glint (matched with app accent!)
         if (hostActive && !batteryMode && (animMode == LauncherPrefs.ANIM_FULL || animMode == LauncherPrefs.ANIM_SHIMMER)) {
-            long period = Math.round(5200 / Math.max(0.4f, speedMult));
+            long period = Math.round((getPersonalityIndex() == 3 ? 2800 : 4200) / Math.max(0.4f, speedMult));
             long local = (now + shimmerCycleSeed) % period;
-            if (local < 720L) {
-                float p = local / 720f;
-                float bandX = drawRect.left - iconSize * 0.4f + iconSize * 1.8f * p;
+            if (local < 780L) {
+                float p = local / 780f;
+                float bandX = drawRect.left - iconSize * 0.45f + iconSize * 1.9f * p;
                 clipCircle.reset();
-                clipCircle.addCircle(cx, cy + floatY - iconSize * 0.022f, iconSize * 0.405f, Path.Direction.CW);
+                clipCircle.addCircle(cx + offX, cy + offY - iconSize * 0.025f, iconSize * 0.435f, Path.Direction.CW);
                 canvas.save();
                 canvas.clipPath(clipCircle);
                 shimmerPaint.setShader(new LinearGradient(
-                        bandX - iconSize * 0.22f, drawRect.top,
-                        bandX + iconSize * 0.22f, drawRect.bottom,
-                        new int[]{0x00FFFFFF, 0x76FFFFFF, 0x00FFFFFF},
-                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                        bandX - iconSize * 0.24f, drawRect.top,
+                        bandX + iconSize * 0.24f, drawRect.bottom,
+                        new int[]{0x00FFFFFF, DisplayUtil.withAlpha(item.accentColor, 76), 0xA8FFFFFF, 0x00FFFFFF},
+                        new float[]{0f, 0.32f, 0.58f, 1f}, Shader.TileMode.CLAMP));
                 canvas.drawRect(drawRect, shimmerPaint);
                 shimmerPaint.setShader(null);
                 canvas.restore();
             }
         }
 
-        // Subtle live gyroscope specular dot shifting inside glass dome
-        if (Math.abs(tiltX) + Math.abs(tiltY) > 0.06f && iconBitmap != null) {
-            float gx = cx + tiltX * iconSize * 0.16f;
-            float gy = cy + floatY - iconSize * 0.14f + tiltY * iconSize * 0.12f;
-            bmpPaint.setColor(0x32FFFFFF);
-            canvas.drawCircle(gx, gy, iconSize * 0.07f, bmpPaint);
-            bmpPaint.setColor(0xFFFFFFFF);
+        // Subtle live gyroscope specular dot glinting inside 3D dome
+        if (Math.abs(tiltX) + Math.abs(tiltY) > 0.04f && iconBitmap != null) {
+            float gx = cx + offX + tiltX * iconSize * 0.14f;
+            float gy = cy + offY - iconSize * 0.13f + tiltY * iconSize * 0.11f;
+            glintPaint.setColor(0x46FFFFFF);
+            canvas.drawCircle(gx, gy, iconSize * 0.062f, glintPaint);
         }
 
         canvas.restore();
 
-        // Crisp label below icon with smart contrast halo (zero per-frame allocation!)
+        // Crisp label below icon (zero per-frame allocations!)
         if (showLabel && prefs.isShowLabels()) {
             String rawLabel = item.getDisplayLabel();
             float ts = DisplayUtil.sp(getContext(), prefs.getLabelSizeSp());
@@ -258,11 +332,10 @@ public class LiquidIconView extends View {
                 cachedLabelEllipsized = TextUtils.ellipsize(rawLabel, labelPaint,
                         maxLabelW, TextUtils.TruncateAt.END).toString();
             }
-            float ly = h - DisplayUtil.dp(getContext(), 3.5f);
+            float ly = h - DisplayUtil.dp(getContext(), 3f);
             canvas.drawText(cachedLabelEllipsized, cx, ly, labelPaint);
         }
 
-        // Schedule next frame only when animating continuously
         if (hostActive && !batteryMode && (animMode == LauncherPrefs.ANIM_FULL || animMode == LauncherPrefs.ANIM_SHIMMER)) {
             postInvalidateOnAnimation();
         }

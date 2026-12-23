@@ -181,12 +181,20 @@ public class SettingsActivity extends Activity {
         refreshPreviewIcons();
 
         // ===== 1. LIQUID GLASS ICONS =====
-        LinearLayout iconCard = addSectionCard("Liquid Glass Icons", tc);
+        LinearLayout iconCard = addSectionCard("Liquid Glass Icons (3D Glossy)", tc);
         addChipRow(iconCard, "Bevel Style", new String[]{"Wavy Molten", "Crystal Bubble", "Faceted", "Soft Liquid"},
                 prefs.getGlassBevelStyle(), subTc, isLight, idx -> {
                     prefs.setGlassBevelStyle(idx);
                     refreshPreviewIcons();
                 });
+        addSlider(iconCard, "Transparent Layer Size (Outer Ring)", 10, 100, prefs.getGlassBevelSize(), "%", tc, subTc, v -> {
+            prefs.setGlassBevelSize(v);
+            refreshPreviewIcons();
+        });
+        addSlider(iconCard, "App-Color Border Match", 0, 100, prefs.getBorderColorMatch(), "%", tc, subTc, v -> {
+            prefs.setBorderColorMatch(v);
+            refreshPreviewIcons();
+        });
         addSlider(iconCard, "Glass Rim Sharpness", 20, 100, prefs.getGlassRimIntensity(), "%", tc, subTc, v -> {
             prefs.setGlassRimIntensity(v);
             refreshPreviewIcons();
@@ -195,15 +203,20 @@ public class SettingsActivity extends Activity {
             prefs.setCausticGlowStrength(v);
             refreshPreviewIcons();
         });
-        addSlider(iconCard, "Inner Dome Gloss", 0, 100, prefs.getDomeGlossStrength(), "%", tc, subTc, v -> {
+        addSlider(iconCard, "Inner 3D Dome Gloss", 0, 100, prefs.getDomeGlossStrength(), "%", tc, subTc, v -> {
             prefs.setDomeGlossStrength(v);
             refreshPreviewIcons();
         });
-        addSlider(iconCard, "Icon Size", 78, 120, prefs.getIconSizePercent(), "%", tc, subTc,
+        addSlider(iconCard, "Icon Size", 78, 122, prefs.getIconSizePercent(), "%", tc, subTc,
                 v -> prefs.setIconSizePercent(v));
-        addChipRow(iconCard, "Icon Animation", new String[]{"Full Liquid", "Shimmer", "Touch Only", "Off"},
+        addChipRow(iconCard, "Icon Animation Mode", new String[]{"Full 3D Wobble", "Shimmer", "Touch Only", "Off"},
                 prefs.getIconAnimMode(), subTc, isLight, idx -> prefs.setIconAnimMode(idx));
-        addSlider(iconCard, "Animation Speed", 50, 160, prefs.getAnimSpeedPercent(), "%", tc, subTc,
+        addChipRow(iconCard, "Per-App Animation Style",
+                new String[]{"Mixed (Alag-Alag)", "3D Sway", "Jelly Wobble", "Orbit Float", "Shimmer Pulse", "Gyro Rock"},
+                prefs.getIconAnimStyle(), subTc, isLight, idx -> prefs.setIconAnimStyle(idx));
+        addSlider(iconCard, "Wobble / Tilt Strength", 0, 120, prefs.getIconWobbleStrength(), "%", tc, subTc,
+                v -> prefs.setIconWobbleStrength(v));
+        addSlider(iconCard, "Animation Speed", 50, 170, prefs.getAnimSpeedPercent(), "%", tc, subTc,
                 v -> prefs.setAnimSpeedPercent(v));
         addToggle(iconCard, "Show App Labels", prefs.isShowLabels(), tc, v -> prefs.setShowLabels(v));
         addSlider(iconCard, "Label Size", 9, 14, prefs.getLabelSizeSp(), "sp", tc, subTc,
@@ -212,7 +225,7 @@ public class SettingsActivity extends Activity {
                 prefs.getLabelColorMode(), subTc, isLight, idx -> prefs.setLabelColorMode(idx));
 
         // ===== 2. DEPTH WALLPAPER & CLOCK =====
-        LinearLayout depthCard = addSectionCard("Depth Wallpaper & Depth Clock", tc);
+        LinearLayout depthCard = addSectionCard("4D Parallax Depth Wallpaper & Clock", tc);
         addWallpaperSwatches(depthCard, subTc, isLight);
         addActionButton(depthCard, "Pick Custom Photo from Gallery", isLight, () -> {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -226,11 +239,13 @@ public class SettingsActivity extends Activity {
                 startActivityForResult(alt, REQ_PICK_WALLPAPER);
             }
         });
-        addSlider(depthCard, "3D Parallax Depth (Gyro)", 0, 100, prefs.getParallaxStrength(), "%", tc, subTc,
+        addSlider(depthCard, "3D / 4D Parallax Strength", 0, 120, prefs.getParallaxStrength(), "%", tc, subTc,
                 v -> prefs.setParallaxStrength(v));
+        addToggle(depthCard, "4D Living Sway Motion (Auto-Animate)", prefs.isLivingParallax4D(), tc,
+                v -> prefs.setLivingParallax4D(v));
         addToggle(depthCard, "Foreground Depth Cutout (Clock Behind Peaks)", prefs.isShowDepthForeground(), tc,
                 v -> prefs.setShowDepthForeground(v));
-        addToggle(depthCard, "Floating Glass Bokeh Bubbles", prefs.isShowFloatingBubbles(), tc,
+        addToggle(depthCard, "Floating 4D Glass Droplets & Orbs", prefs.isShowFloatingBubbles(), tc,
                 v -> prefs.setShowFloatingBubbles(v));
 
         addChipRow(depthCard, "Depth Clock Style",
@@ -302,8 +317,8 @@ public class SettingsActivity extends Activity {
         });
 
         TextView footer = new TextView(this);
-        footer.setText("Liquid Glass Launcher v1.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
-                + "All apps live directly on your Home Screen (Zero App Drawer)  •  100% Offline & Private");
+        footer.setText("Liquid Glass Crystal v2.0  •  Optimized for Pixel 10a (120Hz), Realme C83 (144Hz) & Android 8–17\n"
+                + "3D Glossy Crystal Icons  •  4D Parallax  •  Water-Drop Touch FX  •  Zero App Drawer");
         footer.setTextSize(11.5f);
         footer.setTextColor(subTc);
         footer.setGravity(Gravity.CENTER);

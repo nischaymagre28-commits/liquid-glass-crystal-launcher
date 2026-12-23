@@ -3,9 +3,10 @@ package com.liquidglass.launcher.engine;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Camera;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
@@ -14,6 +15,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 
 import com.liquidglass.launcher.R;
@@ -27,13 +29,16 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Multi-layer 3D parallax Depth Wallpaper & Depth Clock engine.
- * Layers from back to front:
- *   0: Overscanned high-res wallpaper (or transparent for live/system wallpaper)
- *   1: Subtle far depth ridge / atmospheric haze
- *   2: Giant translucent liquid-glass Depth Clock + frosted Date Pill (on Page 1)
- *   3: Sculptural translucent glass foreground subject overlapping clock base (true depth!)
- *   4: Ambient floating bokeh glass bubbles
+ * Multi-plane 3D / 4D Living Parallax Depth Wallpaper & Depth Clock engine (v2.0).
+ *
+ * 6 exponentially separated depth planes driven by BOTH gyroscope tilt AND smooth
+ * living 4D breathing/sway motion so the scene feels genuinely holographic ("hilte hue"):
+ *   Plane 0 (Z = -0.60): 3D perspective-tilted wallpaper + breathing zoom
+ *   Plane 1 (Z = -0.35): Sweeping volumetric aurora / prism light shafts
+ *   Plane 2 (Z = -0.15): Far misty atmospheric ridge
+ *   Plane 3 (Z = +0.10): 3D perspective liquid-glass Depth Clock + frosted Date Pill
+ *   Plane 4 (Z = +0.45): Sculptural translucent crystal foreground cutout overlapping clock base
+ *   Plane 5 (Z = +0.85): Foreground 4D drifting refractive glass spheres & sparkling droplets
  */
 public class DepthWallpaperView extends View {
     private final LauncherPrefs prefs;
@@ -46,20 +51,23 @@ public class DepthWallpaperView extends View {
     private final Path fgPath = new Path();
     private final Path backPath = new Path();
     private final Path crestPath = new Path();
+    private final Path rayPath = new Path();
     private final RectF tmpRect = new RectF();
+    private final Camera cam3d = new Camera();
+    private final Matrix mat3d = new Matrix();
 
     private Bitmap wallpaperBitmap;
     private int loadedWpMode = -999;
     private long loadedCustomStamp = -1L;
 
     private float tiltX = 0f, tiltY = 0f;
-    private float pageScrollProgress = 0f; // 0 = Page 1, 1 = Page 2, etc.
+    private float pageScrollProgress = 0f;
     private int totalPages = 1;
     private float topInsetPx = 0f;
 
     private boolean isResumed = false;
     private long lastTickMs = 0L;
-    private final Bubble[] bubbles = new Bubble[18];
+    private final Bubble[] bubbles = new Bubble[22];
 
     private final SimpleDateFormat fmt12 = new SimpleDateFormat("h:mm", Locale.getDefault());
     private final SimpleDateFormat fmt24 = new SimpleDateFormat("HH:mm", Locale.getDefault());
@@ -78,11 +86,12 @@ public class DepthWallpaperView extends View {
     };
 
     private static final class Bubble {
-        float x, y;      // normalized 0..1
-        float r;         // dp
-        float speed;     // drift speed
+        float x, y;
+        float r;
+        float speed;
         float phase;
-        float depth;     // 0.3..1.0
+        float depth;
+        boolean crispDrop;
     }
 
     public DepthWallpaperView(Context context, LauncherPrefs prefs) {
@@ -105,10 +114,11 @@ public class DepthWallpaperView extends View {
             Bubble b = new Bubble();
             b.x = rnd.nextFloat();
             b.y = rnd.nextFloat();
-            b.r = 4f + rnd.nextFloat() * 14f;
-            b.speed = 0.008f + rnd.nextFloat() * 0.018f;
+            b.r = (i < 6) ? (12f + rnd.nextFloat() * 14f) : (3.5f + rnd.nextFloat() * 10f);
+            b.speed = 0.010f + rnd.nextFloat() * 0.022f;
             b.phase = rnd.nextFloat() * 6.28318f;
-            b.depth = 0.35f + rnd.nextFloat() * 0.75f;
+            b.depth = (i < 6) ? (0.85f + rnd.nextFloat() * 0.45f) : (0.30f + rnd.nextFloat() * 0.65f);
+            b.crispDrop = (i < 8);
             bubbles[i] = b;
         }
     }
@@ -168,7 +178,7 @@ public class DepthWallpaperView extends View {
         }
 
         if (mode == LauncherPrefs.WP_SYSTEM_TRANSPARENT) {
-            return; // let Android system/live wallpaper show right through!
+            return;
         }
 
         try {
@@ -176,7 +186,6 @@ public class DepthWallpaperView extends View {
                 File f = prefs.getCustomWallpaperFile();
                 if (f.exists()) {
                     BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inSampleSize = 1;
                     opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
                     Bitmap b = BitmapFactory.decodeFile(f.getAbsolutePath(), opts);
                     if (b != null) {
@@ -187,7 +196,7 @@ public class DepthWallpaperView extends View {
             }
             int resId = getWallpaperResId(mode);
             BitmapFactory.Options opts = new BitmapFactory.Options();
-            opts.inPreferredConfig = Bitmap.Config.RGB_565; // ultra RAM-friendly for Realme C83!
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
             wallpaperBitmap = BitmapFactory.decodeResource(getResources(), resId, opts);
         } catch (Throwable ignored) {
             wallpaperBitmap = null;
@@ -221,31 +230,44 @@ public class DepthWallpaperView extends View {
 
         int wpMode = prefs.getWallpaperMode();
         boolean isLight = prefs.isWallpaperLight();
+        boolean batteryMode = prefs.getPerfMode() == LauncherPrefs.PERF_BATTERY;
+        boolean living4D = prefs.isLivingParallax4D() && !batteryMode;
         float pStrength = prefs.getParallaxStrength() / 100f;
         float scrollShift = (totalPages > 1)
                 ? (pageScrollProgress / Math.max(1, totalPages - 1) - 0.5f) : 0f;
 
-        // Parallax shifts (in px)
-        float maxPx = DisplayUtil.dp(getContext(), 22f) * pStrength;
-        float bgOx = -tiltX * maxPx * 0.55f - scrollShift * DisplayUtil.dp(getContext(), 26f);
-        float bgOy = -tiltY * maxPx * 0.45f;
+        // Combine REAL gyroscope tilt with living 4D figure-8 camera sway ("hilte hue 4D parallax"!)
+        long nowUp = SystemClock.uptimeMillis();
+        float speedMult = prefs.getAnimSpeedPercent() / 100f;
+        double t4 = nowUp * 0.00075 * speedMult;
+        float autoSwayX = living4D ? (float) Math.sin(t4) * 0.38f : 0f;
+        float autoSwayY = living4D ? (float) Math.sin(t4 * 1.65) * 0.28f : 0f;
+        float breathZoom = living4D ? (1.13f + (float) Math.sin(t4 * 0.85) * 0.025f) : 1.11f;
 
-        float backRidgeOx = -tiltX * maxPx * 0.80f - scrollShift * DisplayUtil.dp(getContext(), 38f);
-        float backRidgeOy = -tiltY * maxPx * 0.55f;
+        float effX = DisplayUtil.clampf(tiltX * 1.25f + autoSwayX, -1.35f, 1.35f);
+        float effY = DisplayUtil.clampf(tiltY * 1.25f + autoSwayY, -1.35f, 1.35f);
 
-        float clockOx = tiltX * maxPx * 0.30f;
-        float clockOy = tiltY * maxPx * 0.25f;
+        // Exponential Z-plane parallax shifts for true 4D holographic depth!
+        float maxPx = DisplayUtil.dp(getContext(), 28f) * pStrength;
+        float bgOx = -effX * maxPx * 0.58f - scrollShift * DisplayUtil.dp(getContext(), 34f);
+        float bgOy = -effY * maxPx * 0.45f;
 
-        float fgOx = tiltX * maxPx * 1.10f - scrollShift * DisplayUtil.dp(getContext(), 54f);
-        float fgOy = tiltY * maxPx * 0.72f;
+        float backRidgeOx = -effX * maxPx * 0.92f - scrollShift * DisplayUtil.dp(getContext(), 48f);
+        float backRidgeOy = -effY * maxPx * 0.60f;
 
-        // ====== LAYER 0: FAR WALLPAPER (or transparent for live wallpaper) ======
+        float clockOx = effX * maxPx * 0.42f;
+        float clockOy = effY * maxPx * 0.32f;
+
+        float fgOx = effX * maxPx * 1.42f - scrollShift * DisplayUtil.dp(getContext(), 72f);
+        float fgOy = effY * maxPx * 0.92f;
+
+        // ====== PLANE 0: 3D PERSPECTIVE OVERSCANNED WALLPAPER ======
         if (wpMode != LauncherPrefs.WP_SYSTEM_TRANSPARENT && wallpaperBitmap != null && !wallpaperBitmap.isRecycled()) {
-            drawOverscannedBitmap(canvas, wallpaperBitmap, w, h, 1.09f, bgOx, bgOy);
+            draw3DWarpWallpaper(canvas, wallpaperBitmap, w, h, breathZoom, bgOx, bgOy,
+                    effX * 5.2f * pStrength, effY * 4.2f * pStrength);
         } else if (wpMode == LauncherPrefs.WP_SYSTEM_TRANSPARENT) {
-            // Subtle atmospheric glass veil keeps icons & depth clock super legible over ANY live wallpaper
             paint.setShader(new LinearGradient(0, 0, 0, h,
-                    new int[]{0x240A1424, 0x08000000, 0x260A1424},
+                    new int[]{0x240A1424, 0x06000000, 0x260A1424},
                     new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
@@ -257,87 +279,140 @@ public class DepthWallpaperView extends View {
             paint.setShader(null);
         }
 
-        // ====== LAYER 1: SOFT FAR DEPTH RIDGE (behind clock) ======
+        // ====== PLANE 1: SWEEPING 4D VOLUMETRIC AURORA / PRISM LIGHT SHAFTS ======
+        if (living4D || pStrength > 0.05f) {
+            drawVolumetricLightRays(canvas, w, h, t4, effX, wpMode, isLight);
+        }
+
+        // ====== PLANE 2: FAR ATMOSPHERIC DEPTH RIDGE ======
         boolean showFg = prefs.isShowDepthForeground();
         float horizonY = h * (0.285f + (prefs.getClockDepthOffset() / 100f) * 0.14f);
         if (showFg) {
             drawBackAtmosphereLayer(canvas, w, h, horizonY, wpMode, backRidgeOx, backRidgeOy);
         }
 
-        // ====== LAYER 2: GIANT TRANSLUCENT LIQUID-GLASS DEPTH CLOCK ======
+        // ====== PLANE 3: 3D PERSPECTIVE LIQUID-GLASS DEPTH CLOCK ======
         float clockVis = DisplayUtil.clampf(1f - Math.abs(pageScrollProgress) * 1.15f, 0f, 1f);
         if (prefs.getClockStyle() != LauncherPrefs.CLOCK_HIDDEN && clockVis > 0.01f) {
-            drawDepthClock(canvas, w, h, horizonY, clockVis, clockOx, clockOy, wpMode, isLight);
+            drawDepthClock3D(canvas, w, h, horizonY, clockVis, clockOx, clockOy,
+                    effX * 9.5f * pStrength, effY * 6.5f * pStrength, wpMode, isLight, (float) t4);
         }
 
-        // ====== LAYER 3: SCULPTURAL GLASS FOREGROUND CUTOUT (IN FRONT OF CLOCK BASE!) ======
+        // ====== PLANE 4: SCULPTURAL GLASS FOREGROUND CUTOUT (OVERLAPS CLOCK BASE!) ======
         if (showFg && clockVis > 0.01f) {
-            drawForegroundDepthSubject(canvas, w, h, horizonY, clockVis, fgOx, fgOy, wpMode);
+            drawForegroundDepthSubject(canvas, w, h, horizonY, clockVis, fgOx, fgOy, wpMode, (float) t4);
         }
 
-        // ====== LAYER 4: AMBIENT FLOATING WATER/GLASS BOKEH BUBBLES ======
-        boolean animateBubbles = prefs.isShowFloatingBubbles()
-                && prefs.getPerfMode() != LauncherPrefs.PERF_BATTERY
+        // ====== PLANE 5: 4D FLOATING GLASS SPHERES & REFRACTIVE WATER DROPLETS ======
+        boolean animateBubbles = prefs.isShowFloatingBubbles() && !batteryMode
                 && prefs.getIconAnimMode() != LauncherPrefs.ANIM_OFF;
         if (animateBubbles) {
-            drawFloatingBubbles(canvas, w, h, wpMode, isLight, tiltX, tiltY, maxPx);
+            drawFloatingBubbles(canvas, w, h, wpMode, isLight, effX, effY, maxPx);
+        }
+
+        if (isResumed && (living4D || animateBubbles)) {
+            postInvalidateOnAnimation();
         }
     }
 
-    private void drawOverscannedBitmap(Canvas canvas, Bitmap bmp, int w, int h,
-                                       float overscan, float ox, float oy) {
+    private void draw3DWarpWallpaper(Canvas canvas, Bitmap bmp, int w, int h,
+                                     float overscan, float ox, float oy,
+                                     float yawDeg, float pitchDeg) {
         int bw = bmp.getWidth(), bh = bmp.getHeight();
         float scale = Math.max(w / (float) bw, h / (float) bh) * overscan;
         float dw = bw * scale;
         float dh = bh * scale;
         float left = (w - dw) * 0.5f + ox;
         float top = (h - dh) * 0.5f + oy;
+
+        canvas.save();
+        cam3d.save();
+        cam3d.setLocation(0f, 0f, -26f);
+        cam3d.rotateY(yawDeg);
+        cam3d.rotateX(-pitchDeg);
+        cam3d.getMatrix(mat3d);
+        cam3d.restore();
+        mat3d.preTranslate(-w * 0.5f, -h * 0.5f);
+        mat3d.postTranslate(w * 0.5f, h * 0.5f);
+        canvas.concat(mat3d);
+
         tmpRect.set(left, top, left + dw, top + dh);
         paint.setFilterBitmap(true);
         paint.setAlpha(255);
         canvas.drawBitmap(bmp, null, tmpRect, paint);
+        canvas.restore();
+    }
+
+    private void drawVolumetricLightRays(Canvas canvas, int w, int h, double t4,
+                                         float effX, int wpMode, boolean isLight) {
+        int rayCol;
+        switch (wpMode) {
+            case LauncherPrefs.WP_MIDNIGHT_AQUA: rayCol = 0x264CE8FF; break;
+            case LauncherPrefs.WP_ROSE_AURA: rayCol = 0x2EFFC0E4; break;
+            case LauncherPrefs.WP_EMERALD_MIST: rayCol = 0x2692FFE0; break;
+            case LauncherPrefs.WP_OBSIDIAN_PRISM: rayCol = 0x289D6BFF; break;
+            case LauncherPrefs.WP_SYSTEM_TRANSPARENT: rayCol = 0x18FFFFFF; break;
+            case LauncherPrefs.WP_CRYSTAL_ALPINE:
+            default: rayCol = 0x38FFFFFF; break;
+        }
+
+        for (int i = 0; i < 2; i++) {
+            float sweep = (float) Math.sin(t4 * (0.7 + i * 0.35) + i * 2.1f);
+            float topX = w * (0.28f + i * 0.42f) + sweep * w * 0.16f - effX * w * 0.08f;
+            float botX = topX + w * (i == 0 ? 0.34f : -0.26f);
+            float halfW = w * (0.14f + i * 0.04f);
+
+            rayPath.reset();
+            rayPath.moveTo(topX - halfW * 0.5f, -h * 0.05f);
+            rayPath.lineTo(topX + halfW * 0.5f, -h * 0.05f);
+            rayPath.lineTo(botX + halfW * 1.3f, h * 0.85f);
+            rayPath.lineTo(botX - halfW * 1.3f, h * 0.85f);
+            rayPath.close();
+
+            paint.setShader(new LinearGradient(topX, 0, botX, h * 0.72f,
+                    new int[]{rayCol, isLight ? 0x0AFFFFFF : 0x05FFFFFF, 0x00000000},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawPath(rayPath, paint);
+            paint.setShader(null);
+        }
     }
 
     private void drawBackAtmosphereLayer(Canvas canvas, int w, int h, float horizonY,
                                          int wpMode, float ox, float oy) {
         backPath.reset();
         float startY = horizonY + h * 0.02f + oy;
-        float ext = w * 0.16f;
+        float ext = w * 0.22f;
         backPath.moveTo(-ext, h);
         backPath.lineTo(-ext, startY);
-        backPath.cubicTo(w * 0.18f + ox, startY - h * 0.08f,
-                w * 0.34f + ox, startY - h * 0.12f,
-                w * 0.52f + ox, startY - h * 0.03f);
-        backPath.cubicTo(w * 0.72f + ox, startY - h * 0.13f,
-                w * 0.88f + ox, startY - h * 0.06f,
+        backPath.cubicTo(w * 0.18f + ox, startY - h * 0.085f,
+                w * 0.34f + ox, startY - h * 0.13f,
+                w * 0.52f + ox, startY - h * 0.032f);
+        backPath.cubicTo(w * 0.72f + ox, startY - h * 0.135f,
+                w * 0.88f + ox, startY - h * 0.065f,
                 w + ext, startY - h * 0.02f);
         backPath.lineTo(w + ext, h);
         backPath.close();
 
         int cTop, cBot;
         switch (wpMode) {
-            case LauncherPrefs.WP_MIDNIGHT_AQUA:
-                cTop = 0x48105478; cBot = 0x10041428; break;
-            case LauncherPrefs.WP_ROSE_AURA:
-                cTop = 0x55E2B8D8; cBot = 0x10B482AC; break;
-            case LauncherPrefs.WP_EMERALD_MIST:
-                cTop = 0x4A1D5D5A; cBot = 0x0C0F2E2F; break;
-            case LauncherPrefs.WP_OBSIDIAN_PRISM:
-                cTop = 0x42263358; cBot = 0x080A0C16; break;
-            case LauncherPrefs.WP_SYSTEM_TRANSPARENT:
-                cTop = 0x1CFFFFFF; cBot = 0x04FFFFFF; break;
+            case LauncherPrefs.WP_MIDNIGHT_AQUA: cTop = 0x5512648C; cBot = 0x10041428; break;
+            case LauncherPrefs.WP_ROSE_AURA: cTop = 0x5EE6B8DC; cBot = 0x10B482AC; break;
+            case LauncherPrefs.WP_EMERALD_MIST: cTop = 0x521F6A66; cBot = 0x0C0F2E2F; break;
+            case LauncherPrefs.WP_OBSIDIAN_PRISM: cTop = 0x4A303E6E; cBot = 0x080A0C16; break;
+            case LauncherPrefs.WP_SYSTEM_TRANSPARENT: cTop = 0x20FFFFFF; cBot = 0x04FFFFFF; break;
             case LauncherPrefs.WP_CRYSTAL_ALPINE:
-            default:
-                cTop = 0x62C6DAEE; cBot = 0x10EBF2FA; break;
+            default: cTop = 0x6EC6DAEE; cBot = 0x10EBF2FA; break;
         }
-        paint.setShader(new LinearGradient(0, startY - h * 0.12f, 0, startY + h * 0.24f,
+        paint.setShader(new LinearGradient(0, startY - h * 0.13f, 0, startY + h * 0.25f,
                 cTop, cBot, Shader.TileMode.CLAMP));
         canvas.drawPath(backPath, paint);
         paint.setShader(null);
     }
 
-    private void drawDepthClock(Canvas canvas, int w, int h, float horizonY,
-                                float clockVis, float ox, float oy, int wpMode, boolean isLight) {
+    private void drawDepthClock3D(Canvas canvas, int w, int h, float horizonY,
+                                  float clockVis, float ox, float oy,
+                                  float yawDeg, float pitchDeg,
+                                  int wpMode, boolean isLight, float t4) {
         int style = prefs.getClockStyle();
         Date now = new Date();
         String timeStr = (prefs.isClock24Hour() ? fmt24 : fmt12).format(now);
@@ -346,48 +421,46 @@ public class DepthWallpaperView extends View {
 
         float sizeScale = prefs.getClockSizePercent() / 100f;
         float baseAlpha = prefs.getClockOpacityPercent() / 100f * clockVis;
-        float textSize = Math.min(w * 0.30f, DisplayUtil.sp(getContext(), 116f)) * sizeScale;
-
+        float textSize = Math.min(w * 0.305f, DisplayUtil.sp(getContext(), 118f)) * sizeScale;
         if (prefs.isShowSeconds()) textSize *= 0.72f;
 
         Typeface tf;
         float scaleX = 1f;
-        float strokeW = DisplayUtil.dp(getContext(), 1.8f);
+        float strokeW = DisplayUtil.dp(getContext(), 1.9f);
         switch (style) {
             case LauncherPrefs.CLOCK_GLASS_SERIF:
-                tf = Typeface.create(Typeface.SERIF, Typeface.BOLD);
-                scaleX = 0.94f;
-                break;
+                tf = Typeface.create(Typeface.SERIF, Typeface.BOLD); scaleX = 0.94f; break;
             case LauncherPrefs.CLOCK_TALL_CRYSTAL:
-                tf = Typeface.create("sans-serif-condensed", Typeface.BOLD);
-                scaleX = 0.86f;
-                textSize *= 1.12f;
-                break;
+                tf = Typeface.create("sans-serif-condensed", Typeface.BOLD); scaleX = 0.86f; textSize *= 1.12f; break;
             case LauncherPrefs.CLOCK_MINIMAL_BOLD:
-                tf = Typeface.create("sans-serif", Typeface.BOLD);
-                scaleX = 1.0f;
-                break;
+                tf = Typeface.create("sans-serif", Typeface.BOLD); scaleX = 1.0f; break;
             case LauncherPrefs.CLOCK_NEON_FROST:
-                tf = Typeface.create("sans-serif-light", Typeface.NORMAL);
-                scaleX = 0.98f;
-                strokeW = DisplayUtil.dp(getContext(), 2.2f);
-                break;
+                tf = Typeface.create("sans-serif-light", Typeface.NORMAL); scaleX = 0.98f; strokeW = DisplayUtil.dp(getContext(), 2.3f); break;
             case LauncherPrefs.CLOCK_MODERN_ROUNDED:
             default:
-                tf = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-                scaleX = 0.98f;
-                break;
+                tf = Typeface.create("sans-serif-medium", Typeface.NORMAL); scaleX = 0.98f; break;
         }
 
-        // Clock rests slightly behind the foreground ridge so ridge overlaps lower ~18% of numerals!
         float clockBaseline = horizonY - h * 0.008f + oy;
         float cx = w * 0.5f + ox;
+        float pivotY = clockBaseline - textSize * 0.32f;
 
         canvas.save();
-        float recedeScale = 0.88f + 0.12f * clockVis;
-        canvas.scale(recedeScale, recedeScale, w * 0.5f, clockBaseline - textSize * 0.3f);
+        float recedeScale = 0.86f + 0.14f * clockVis;
+        canvas.scale(recedeScale, recedeScale, w * 0.5f, pivotY);
 
-        // Date pill floating cleanly above the clock
+        // True 3D perspective camera tilt on the Depth Clock!
+        cam3d.save();
+        cam3d.setLocation(0f, 0f, -20f);
+        cam3d.rotateY(yawDeg);
+        cam3d.rotateX(-pitchDeg);
+        cam3d.getMatrix(mat3d);
+        cam3d.restore();
+        mat3d.preTranslate(-cx, -pivotY);
+        mat3d.postTranslate(cx, pivotY);
+        canvas.concat(mat3d);
+
+        // Floating liquid-glass Date Pill
         if (prefs.isShowDatePill()) {
             datePaint.setTextSize(DisplayUtil.sp(getContext(), 12.5f));
             datePaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -397,62 +470,59 @@ public class DepthWallpaperView extends View {
             float pillH = DisplayUtil.dp(getContext(), 28f);
             float pillY = Math.max(topInsetPx + DisplayUtil.dp(getContext(), 12f),
                     clockBaseline - textSize * 0.96f - pillH * 0.5f);
-            RectF pillRect = new RectF(cx - pillW * 0.5f, pillY - pillH * 0.5f,
-                    cx + pillW * 0.5f, pillY + pillH * 0.5f);
+            tmpRect.set(cx - pillW * 0.5f, pillY - pillH * 0.5f, cx + pillW * 0.5f, pillY + pillH * 0.5f);
 
-            canvas.save();
-            // Apply clock fade softly
-            int save = canvas.saveLayerAlpha(pillRect.left - 8, pillRect.top - 8,
-                    pillRect.right + 8, pillRect.bottom + 8, Math.round(255 * clockVis));
-            GlassStyleHelper.drawLiquidGlassPanel(canvas, pillRect, pillH * 0.5f, prefs, false);
+            int save = canvas.saveLayerAlpha(tmpRect.left - 8, tmpRect.top - 8,
+                    tmpRect.right + 8, tmpRect.bottom + 8, Math.round(255 * clockVis));
+            GlassStyleHelper.drawLiquidGlassPanel(canvas, tmpRect, pillH * 0.5f, prefs, false);
             datePaint.setColor(isLight ? 0xDD1A2540 : 0xF0F5FAFF);
             Paint.FontMetrics dfm = datePaint.getFontMetrics();
             canvas.drawText(dateStr, cx, pillY - (dfm.ascent + dfm.descent) * 0.5f, datePaint);
             canvas.restoreToCount(save);
-            canvas.restore();
         }
 
-        // Soft 3D depth cast shadow behind numerals
+        // Deep 3D parallax cast shadow shifting opposite camera yaw/pitch
         clockShadowPaint.setTypeface(tf);
         clockShadowPaint.setTextSize(textSize);
         clockShadowPaint.setTextScaleX(scaleX);
         clockShadowPaint.setColor(DisplayUtil.withAlpha(isLight ? 0xFF1A3058 : 0xFF000612,
-                Math.round((isLight ? 52 : 118) * baseAlpha)));
-        canvas.drawText(timeStr, cx + DisplayUtil.dp(getContext(), 3f),
-                clockBaseline + DisplayUtil.dp(getContext(), 6f), clockShadowPaint);
+                Math.round((isLight ? 56 : 128) * baseAlpha)));
+        canvas.drawText(timeStr, cx + DisplayUtil.dp(getContext(), 3f) - yawDeg * 0.7f,
+                clockBaseline + DisplayUtil.dp(getContext(), 7f) + pitchDeg * 0.6f, clockShadowPaint);
 
-        // Translucent frosted liquid-glass gradient fill
+        // Translucent frosted liquid-glass fill
         clockFillPaint.setTypeface(tf);
         clockFillPaint.setTextSize(textSize);
         clockFillPaint.setTextScaleX(scaleX);
         int topCol, botCol;
         if (style == LauncherPrefs.CLOCK_NEON_FROST) {
-            topCol = DisplayUtil.withAlpha(0xFFE0FAFF, Math.round(215 * baseAlpha));
+            topCol = DisplayUtil.withAlpha(0xFFE6FBFF, Math.round(220 * baseAlpha));
             botCol = DisplayUtil.withAlpha(wpMode == LauncherPrefs.WP_ROSE_AURA ? 0xFFFF9BD6 : 0xFF56E0FF,
-                    Math.round(135 * baseAlpha));
+                    Math.round(142 * baseAlpha));
         } else if (isLight) {
-            topCol = DisplayUtil.withAlpha(0xFF1D2C4D, Math.round(195 * baseAlpha));
-            botCol = DisplayUtil.withAlpha(0xFF5A79A8, Math.round(88 * baseAlpha));
+            topCol = DisplayUtil.withAlpha(0xFF1D2C4D, Math.round(200 * baseAlpha));
+            botCol = DisplayUtil.withAlpha(0xFF5A79A8, Math.round(92 * baseAlpha));
         } else {
-            topCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(238 * baseAlpha));
-            botCol = DisplayUtil.withAlpha(0xFFBFE4FF, Math.round(108 * baseAlpha));
+            topCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(240 * baseAlpha));
+            botCol = DisplayUtil.withAlpha(0xFFBFE4FF, Math.round(112 * baseAlpha));
         }
         clockFillPaint.setShader(new LinearGradient(0, clockBaseline - textSize * 0.85f,
                 0, clockBaseline + textSize * 0.08f, topCol, botCol, Shader.TileMode.CLAMP));
         canvas.drawText(timeStr, cx, clockBaseline, clockFillPaint);
         clockFillPaint.setShader(null);
 
-        // Crisp liquid-crystal specular outline
+        // Dynamic moving specular liquid-glass outline synced to 4D sway!
+        float sheenShift = (float) Math.sin(t4 * 1.1) * textSize * 0.55f + yawDeg * 12f;
         clockStrokePaint.setTypeface(tf);
         clockStrokePaint.setTextSize(textSize);
         clockStrokePaint.setTextScaleX(scaleX);
         clockStrokePaint.setStrokeWidth(strokeW);
-        clockStrokePaint.setShader(new LinearGradient(cx - textSize, clockBaseline - textSize * 0.8f,
-                cx + textSize, clockBaseline,
+        clockStrokePaint.setShader(new LinearGradient(cx - textSize + sheenShift, clockBaseline - textSize * 0.8f,
+                cx + textSize + sheenShift, clockBaseline,
                 new int[]{
-                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 210 : 225) * baseAlpha)),
-                        DisplayUtil.withAlpha(0xFF9AD8FF, Math.round(115 * baseAlpha)),
-                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 150 : 185) * baseAlpha))
+                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 215 : 235) * baseAlpha)),
+                        DisplayUtil.withAlpha(0xFF8BE2FF, Math.round(135 * baseAlpha)),
+                        DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((isLight ? 165 : 205) * baseAlpha))
                 }, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawText(timeStr, cx, clockBaseline, clockStrokePaint);
         clockStrokePaint.setShader(null);
@@ -460,27 +530,21 @@ public class DepthWallpaperView extends View {
         canvas.restore();
     }
 
-    /**
-     * Sculptural translucent liquid-glass foreground ridge rendered IN FRONT OF the
-     * clock's lower edge — delivering authentic 3D depth-wallpaper occlusion!
-     */
     private void drawForegroundDepthSubject(Canvas canvas, int w, int h, float horizonY,
-                                            float vis, float ox, float oy, int wpMode) {
-        float ext = w * 0.18f;
-        // Base peaks rise slightly above clockBaseline (~6% of clock height) to overlap numerals convincingly!
+                                            float vis, float ox, float oy, int wpMode, float t4) {
+        float ext = w * 0.24f;
         float baseLine = horizonY + h * 0.014f + oy;
 
         fgPath.reset();
         crestPath.reset();
 
         if (wpMode == LauncherPrefs.WP_CRYSTAL_ALPINE || wpMode == LauncherPrefs.WP_EMERALD_MIST) {
-            // Crisp crystalline alpine mountain peaks (sharp sculpted glass facets!)
             float x0 = -ext, y0 = baseLine + h * 0.04f;
-            float x1 = w * 0.16f + ox, y1 = baseLine - h * 0.036f;
+            float x1 = w * 0.16f + ox, y1 = baseLine - h * 0.038f;
             float x2 = w * 0.31f + ox, y2 = baseLine - h * 0.004f;
-            float x3 = w * 0.50f + ox, y3 = baseLine - h * 0.062f; // center crystal peak overlaps clock!
+            float x3 = w * 0.50f + ox, y3 = baseLine - h * 0.068f;
             float x4 = w * 0.67f + ox, y4 = baseLine - h * 0.010f;
-            float x5 = w * 0.85f + ox, y5 = baseLine - h * 0.044f;
+            float x5 = w * 0.85f + ox, y5 = baseLine - h * 0.046f;
             float x6 = w + ext, y6 = baseLine + h * 0.045f;
 
             fgPath.moveTo(x0, h);
@@ -502,25 +566,25 @@ public class DepthWallpaperView extends View {
             crestPath.lineTo(x5, y5);
             crestPath.lineTo(x6, y6);
         } else {
-            // Smooth liquid-glass ocean wave / frosted quartz dune crest
+            float waveBob = (float) Math.sin(t4 * 1.4) * h * 0.008f;
             float yStart = baseLine + h * 0.012f;
             fgPath.moveTo(-ext, h);
             fgPath.lineTo(-ext, yStart);
-            fgPath.cubicTo(w * 0.16f + ox, baseLine - h * 0.056f,
-                    w * 0.34f + ox, baseLine - h * 0.048f,
-                    w * 0.50f + ox, baseLine - h * 0.012f);
-            fgPath.cubicTo(w * 0.68f + ox, baseLine - h * 0.058f,
-                    w * 0.86f + ox, baseLine - h * 0.046f,
+            fgPath.cubicTo(w * 0.16f + ox, baseLine - h * 0.058f + waveBob,
+                    w * 0.34f + ox, baseLine - h * 0.050f - waveBob,
+                    w * 0.50f + ox, baseLine - h * 0.012f + waveBob);
+            fgPath.cubicTo(w * 0.68f + ox, baseLine - h * 0.062f - waveBob,
+                    w * 0.86f + ox, baseLine - h * 0.046f + waveBob,
                     w + ext, baseLine + h * 0.015f);
             fgPath.lineTo(w + ext, h);
             fgPath.close();
 
             crestPath.moveTo(-ext, yStart);
-            crestPath.cubicTo(w * 0.16f + ox, baseLine - h * 0.056f,
-                    w * 0.34f + ox, baseLine - h * 0.048f,
-                    w * 0.50f + ox, baseLine - h * 0.012f);
-            crestPath.cubicTo(w * 0.68f + ox, baseLine - h * 0.058f,
-                    w * 0.86f + ox, baseLine - h * 0.046f,
+            crestPath.cubicTo(w * 0.16f + ox, baseLine - h * 0.058f + waveBob,
+                    w * 0.34f + ox, baseLine - h * 0.050f - waveBob,
+                    w * 0.50f + ox, baseLine - h * 0.012f + waveBob);
+            crestPath.cubicTo(w * 0.68f + ox, baseLine - h * 0.062f - waveBob,
+                    w * 0.86f + ox, baseLine - h * 0.046f + waveBob,
                     w + ext, baseLine + h * 0.015f);
         }
 
@@ -528,69 +592,69 @@ public class DepthWallpaperView extends View {
         int topFill, midFill, botFill, rimCol;
         switch (wpMode) {
             case LauncherPrefs.WP_MIDNIGHT_AQUA:
-                topFill = DisplayUtil.withAlpha(0xFF0E6884, Math.round(168 * vis));
-                midFill = DisplayUtil.withAlpha(0xFF082C46, Math.round(125 * vis));
+                topFill = DisplayUtil.withAlpha(0xFF0E6884, Math.round(174 * vis));
+                midFill = DisplayUtil.withAlpha(0xFF082C46, Math.round(128 * vis));
                 botFill = 0x00041424;
-                rimCol = DisplayUtil.withAlpha(0xFF7AF4FF, Math.round(195 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFF7AF4FF, Math.round(215 * vis));
                 break;
             case LauncherPrefs.WP_ROSE_AURA:
-                topFill = DisplayUtil.withAlpha(0xFFF6D9EB, Math.round(195 * vis));
-                midFill = DisplayUtil.withAlpha(0xFFE0B4D8, Math.round(128 * vis));
+                topFill = DisplayUtil.withAlpha(0xFFF6D9EB, Math.round(202 * vis));
+                midFill = DisplayUtil.withAlpha(0xFFE0B4D8, Math.round(132 * vis));
                 botFill = 0x00D8A6D0;
-                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(230 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(238 * vis));
                 break;
             case LauncherPrefs.WP_EMERALD_MIST:
-                topFill = DisplayUtil.withAlpha(0xFF28736E, Math.round(182 * vis));
-                midFill = DisplayUtil.withAlpha(0xFF144244, Math.round(115 * vis));
+                topFill = DisplayUtil.withAlpha(0xFF28736E, Math.round(188 * vis));
+                midFill = DisplayUtil.withAlpha(0xFF144244, Math.round(118 * vis));
                 botFill = 0x000C282B;
-                rimCol = DisplayUtil.withAlpha(0xFFD6FFE8, Math.round(170 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFFD6FFE8, Math.round(185 * vis));
                 break;
             case LauncherPrefs.WP_OBSIDIAN_PRISM:
-                topFill = DisplayUtil.withAlpha(0xFF1C2438, Math.round(188 * vis));
-                midFill = DisplayUtil.withAlpha(0xFF0E111C, Math.round(125 * vis));
+                topFill = DisplayUtil.withAlpha(0xFF1C2438, Math.round(196 * vis));
+                midFill = DisplayUtil.withAlpha(0xFF0E111C, Math.round(128 * vis));
                 botFill = 0x0006070B;
-                rimCol = DisplayUtil.withAlpha(0xFFBA9BFF, Math.round(185 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFFBA9BFF, Math.round(205 * vis));
                 break;
             case LauncherPrefs.WP_SYSTEM_TRANSPARENT:
-                topFill = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(62 * vis));
-                midFill = DisplayUtil.withAlpha(0xFFDDEEFF, Math.round(24 * vis));
+                topFill = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(66 * vis));
+                midFill = DisplayUtil.withAlpha(0xFFDDEEFF, Math.round(26 * vis));
                 botFill = 0x00FFFFFF;
-                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(145 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(155 * vis));
                 break;
             case LauncherPrefs.WP_CRYSTAL_ALPINE:
             default:
-                topFill = DisplayUtil.withAlpha(0xFFD8E6F5, Math.round(215 * vis));
-                midFill = DisplayUtil.withAlpha(0xFFE8EFF9, Math.round(135 * vis));
+                topFill = DisplayUtil.withAlpha(0xFFD8E6F5, Math.round(220 * vis));
+                midFill = DisplayUtil.withAlpha(0xFFE8EFF9, Math.round(138 * vis));
                 botFill = 0x00EAF0F8;
-                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(245 * vis));
+                rimCol = DisplayUtil.withAlpha(0xFFFFFFFF, Math.round(248 * vis));
                 break;
         }
 
-        paint.setShader(new LinearGradient(0, baseLine - h * 0.065f, 0, baseLine + h * 0.16f,
+        paint.setShader(new LinearGradient(0, baseLine - h * 0.068f, 0, baseLine + h * 0.16f,
                 new int[]{topFill, midFill, botFill},
                 new float[]{0f, 0.36f, 1f}, Shader.TileMode.CLAMP));
         canvas.drawPath(fgPath, paint);
         paint.setShader(null);
 
-        // Specular faceted glass peak highlight for Crystal Alpine
         if (wpMode == LauncherPrefs.WP_CRYSTAL_ALPINE || wpMode == LauncherPrefs.WP_OBSIDIAN_PRISM) {
             Path facet = new Path();
-            facet.moveTo(w * 0.50f + ox, baseLine - h * 0.062f);
-            facet.lineTo(w * 0.43f + ox, baseLine + h * 0.04f);
-            facet.lineTo(w * 0.51f + ox, baseLine + h * 0.055f);
+            facet.moveTo(w * 0.50f + ox, baseLine - h * 0.068f);
+            facet.lineTo(w * 0.43f + ox, baseLine + h * 0.042f);
+            facet.lineTo(w * 0.51f + ox, baseLine + h * 0.056f);
             facet.close();
-            paint.setShader(new LinearGradient(w * 0.50f + ox, baseLine - h * 0.062f,
-                    w * 0.44f + ox, baseLine + h * 0.055f,
-                    DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((wpMode == LauncherPrefs.WP_CRYSTAL_ALPINE ? 140 : 65) * vis)),
+            paint.setShader(new LinearGradient(w * 0.50f + ox, baseLine - h * 0.068f,
+                    w * 0.44f + ox, baseLine + h * 0.056f,
+                    DisplayUtil.withAlpha(0xFFFFFFFF, Math.round((wpMode == LauncherPrefs.WP_CRYSTAL_ALPINE ? 155 : 75) * vis)),
                     0x00FFFFFF, Shader.TileMode.CLAMP));
             canvas.drawPath(facet, paint);
             paint.setShader(null);
         }
 
-        // Sharp translucent crystal crest rim line
-        strokePaint.setStrokeWidth(DisplayUtil.dp(getContext(), 2.2f));
+        // Shimmering translucent crystal crest rim
+        strokePaint.setStrokeWidth(DisplayUtil.dp(getContext(), 2.4f));
         if (wpMode == LauncherPrefs.WP_OBSIDIAN_PRISM) {
-            strokePaint.setShader(new LinearGradient(0, 0, w, 0,
+            float shX = (float) Math.sin(t4) * w * 0.25f;
+            strokePaint.setShader(new LinearGradient(shX, 0, w + shX, 0,
                     new int[]{0x4442E2FF, DisplayUtil.withAlpha(0xFFA078FF, a), DisplayUtil.withAlpha(0xFFFF68B8, a), 0x4442E2FF},
                     null, Shader.TileMode.CLAMP));
         } else {
@@ -601,7 +665,7 @@ public class DepthWallpaperView extends View {
     }
 
     private void drawFloatingBubbles(Canvas canvas, int w, int h, int wpMode, boolean isLight,
-                                     float tx, float ty, float maxPx) {
+                                     float effX, float effY, float maxPx) {
         long now = System.currentTimeMillis();
         float dt = Math.min(0.05f, Math.max(0.001f, (now - lastTickMs) / 1000f));
         lastTickMs = now;
@@ -610,21 +674,21 @@ public class DepthWallpaperView extends View {
         for (Bubble b : bubbles) {
             if (isResumed) {
                 b.y -= b.speed * dt * speedMult;
-                if (b.y < -0.06f) {
-                    b.y = 1.06f;
+                if (b.y < -0.08f) {
+                    b.y = 1.08f;
                     b.x = (b.x + 0.37f) % 1.0f;
                 }
             }
-            float px = b.x * w + (float) Math.sin(now * 0.0008 + b.phase) * DisplayUtil.dp(getContext(), 10f)
-                    + tx * maxPx * 1.45f * b.depth;
-            float py = b.y * h + ty * maxPx * 1.25f * b.depth;
-            float rad = DisplayUtil.dp(getContext(), b.r) * (0.75f + 0.35f * b.depth);
+            float px = b.x * w + (float) Math.sin(now * 0.0011 + b.phase) * DisplayUtil.dp(getContext(), 13f)
+                    + effX * maxPx * 1.75f * b.depth;
+            float py = b.y * h + effY * maxPx * 1.40f * b.depth;
+            float rad = DisplayUtil.dp(getContext(), b.r) * (0.78f + 0.36f * b.depth);
 
-            int rimAlpha = isLight ? 72 : 52;
-            int coreAlpha = isLight ? 36 : 22;
+            int rimAlpha = b.crispDrop ? (isLight ? 95 : 72) : (isLight ? 60 : 44);
+            int coreAlpha = isLight ? 42 : 28;
             paint.setShader(new RadialGradient(px - rad * 0.32f, py - rad * 0.34f, rad * 1.1f,
                     new int[]{
-                            DisplayUtil.withAlpha(0xFFFFFFFF, coreAlpha + 36),
+                            DisplayUtil.withAlpha(0xFFFFFFFF, coreAlpha + (b.crispDrop ? 58 : 30)),
                             DisplayUtil.withAlpha(wpMode == LauncherPrefs.WP_MIDNIGHT_AQUA ? 0xFF7AF4FF : 0xFFFFFFFF, coreAlpha),
                             DisplayUtil.withAlpha(0xFFFFFFFF, 0)
                     },
@@ -632,13 +696,15 @@ public class DepthWallpaperView extends View {
             canvas.drawCircle(px, py, rad, paint);
             paint.setShader(null);
 
-            strokePaint.setStrokeWidth(DisplayUtil.dp(getContext(), 0.9f));
+            strokePaint.setStrokeWidth(DisplayUtil.dp(getContext(), b.crispDrop ? 1.25f : 0.85f));
             strokePaint.setColor(DisplayUtil.withAlpha(0xFFFFFFFF, rimAlpha));
             canvas.drawCircle(px, py, rad, strokePaint);
-        }
 
-        if (isResumed && prefs.getPerfMode() != LauncherPrefs.PERF_BATTERY) {
-            postInvalidateOnAnimation();
+            // Crisp miniature specular glint on foreground 4D droplets
+            if (b.crispDrop) {
+                paint.setColor(DisplayUtil.withAlpha(0xFFFFFFFF, isLight ? 165 : 135));
+                canvas.drawCircle(px - rad * 0.34f, py - rad * 0.34f, rad * 0.16f, paint);
+            }
         }
     }
 }

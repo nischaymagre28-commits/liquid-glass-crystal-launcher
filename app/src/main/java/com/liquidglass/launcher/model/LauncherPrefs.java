@@ -28,10 +28,18 @@ public class LauncherPrefs {
     public static final int BEVEL_SOFT_LIQUID = 3;
 
     // Icon animation modes
-    public static final int ANIM_FULL = 0;
+    public static final int ANIM_FULL = 0;       // Mixed distinct 3D animations per app!
     public static final int ANIM_SHIMMER = 1;
     public static final int ANIM_TOUCH_ONLY = 2;
     public static final int ANIM_OFF = 3;
+
+    // Distinct per-app 3D wobbling animation personalities
+    public static final int ANIM_STYLE_MIXED = 0;      // Alag-alag animation for every app!
+    public static final int ANIM_STYLE_3D_SWAY = 1;    // 3D pendulum tilt
+    public static final int ANIM_STYLE_JELLY = 2;      // Water-drop jelly wobble
+    public static final int ANIM_STYLE_ORBIT = 3;      // Smooth figure-8 float
+    public static final int ANIM_STYLE_PULSE = 4;      // Glossy crystal shimmer pulse
+    public static final int ANIM_STYLE_ROCK = 5;       // Lively gyro swing / rock
 
     // Wallpaper modes
     public static final int WP_CRYSTAL_ALPINE = 0;
@@ -109,20 +117,26 @@ public class LauncherPrefs {
     public long getChangeStamp() { return sp.getLong("change_stamp", 0L); }
     private void bumpStamp() { sp.edit().putLong("change_stamp", System.currentTimeMillis()).apply(); }
 
-    // Icon glass settings
+    // Icon glass settings (v2.0 defaults match Instagram/Pinterest close-ups!)
     public int getGlassBevelStyle() { return sp.getInt("glass_bevel_style", BEVEL_WAVY_MOLTEN); }
     public void setGlassBevelStyle(int v) { putInt("glass_bevel_style", v); }
 
-    public int getGlassRimIntensity() { return sp.getInt("glass_rim_intensity", 88); }
+    public int getGlassBevelSize() { return sp.getInt("glass_bevel_size", 74); }
+    public void setGlassBevelSize(int v) { putInt("glass_bevel_size", v); }
+
+    public int getBorderColorMatch() { return sp.getInt("border_color_match", 92); }
+    public void setBorderColorMatch(int v) { putInt("border_color_match", v); }
+
+    public int getGlassRimIntensity() { return sp.getInt("glass_rim_intensity", 92); }
     public void setGlassRimIntensity(int v) { putInt("glass_rim_intensity", v); }
 
-    public int getCausticGlowStrength() { return sp.getInt("caustic_glow_strength", 85); }
+    public int getCausticGlowStrength() { return sp.getInt("caustic_glow_strength", 92); }
     public void setCausticGlowStrength(int v) { putInt("caustic_glow_strength", v); }
 
-    public int getDomeGlossStrength() { return sp.getInt("dome_gloss_strength", 80); }
+    public int getDomeGlossStrength() { return sp.getInt("dome_gloss_strength", 90); }
     public void setDomeGlossStrength(int v) { putInt("dome_gloss_strength", v); }
 
-    public int getIconSizePercent() { return sp.getInt("icon_size_percent", 100); }
+    public int getIconSizePercent() { return sp.getInt("icon_size_percent", 106); }
     public void setIconSizePercent(int v) { putInt("icon_size_percent", v); }
 
     public boolean isShowLabels() { return sp.getBoolean("show_labels", true); }
@@ -137,7 +151,13 @@ public class LauncherPrefs {
     public int getIconAnimMode() { return sp.getInt("icon_anim_mode", ANIM_FULL); }
     public void setIconAnimMode(int v) { putInt("icon_anim_mode", v); }
 
-    public int getAnimSpeedPercent() { return sp.getInt("anim_speed_percent", 100); }
+    public int getIconAnimStyle() { return sp.getInt("icon_anim_style", ANIM_STYLE_MIXED); }
+    public void setIconAnimStyle(int v) { putInt("icon_anim_style", v); }
+
+    public int getIconWobbleStrength() { return sp.getInt("icon_wobble_strength", 80); }
+    public void setIconWobbleStrength(int v) { putInt("icon_wobble_strength", v); }
+
+    public int getAnimSpeedPercent() { return sp.getInt("anim_speed_percent", 108); }
     public void setAnimSpeedPercent(int v) { putInt("anim_speed_percent", v); }
 
     // Grid
@@ -155,8 +175,11 @@ public class LauncherPrefs {
         return new File(appContext.getFilesDir(), "custom_depth_wp.jpg");
     }
 
-    public int getParallaxStrength() { return sp.getInt("parallax_strength", 75); }
+    public int getParallaxStrength() { return sp.getInt("parallax_strength", 88); }
     public void setParallaxStrength(int v) { putInt("parallax_strength", v); }
+
+    public boolean isLivingParallax4D() { return sp.getBoolean("living_parallax_4d", true); }
+    public void setLivingParallax4D(boolean v) { putBool("living_parallax_4d", v); }
 
     public boolean isShowDepthForeground() { return sp.getBoolean("show_depth_foreground", true); }
     public void setShowDepthForeground(boolean v) { putBool("show_depth_foreground", v); }
@@ -231,7 +254,9 @@ public class LauncherPrefs {
     public void setWelcomeDismissed(boolean v) { putBool("welcome_dismissed", v); }
 
     public String getIconCacheSignature() {
-        return "b" + getGlassBevelStyle()
+        return "v2_b" + getGlassBevelStyle()
+                + "_bs" + getGlassBevelSize()
+                + "_bm" + getBorderColorMatch()
                 + "_r" + getGlassRimIntensity()
                 + "_c" + getCausticGlowStrength()
                 + "_d" + getDomeGlossStrength()
